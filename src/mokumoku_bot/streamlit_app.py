@@ -345,7 +345,7 @@ def today_panel_html(today, today_df, order, colors):
     date_label = f"{today.month}月{today.day}日({weekday})"
     if today_df.empty:
         return (
-            f'<div class="arena-panel awake-0"><div class="panel-title">📅 {date_label} 今日の戦況</div>'
+            f'<div class="arena-panel awake-0"><div class="panel-title">📅 {date_label} 本日の稼働速報</div>'
             f'<div class="panel-main">🌌 今日の記録はこれから ― 最初の1回で点火しよう</div>'
             f'<div class="panel-note">本日開始・完了済みの記録を表示しています</div></div>'
         )
@@ -362,7 +362,7 @@ def today_panel_html(today, today_df, order, colors):
     total = today_df["duration_hours"].sum()
     last_end = today_df["end"].max()
     return (
-        f'<div class="arena-panel awake-{stage}"><div class="panel-title">📅 {date_label} 今日の戦況</div>'
+        f'<div class="arena-panel awake-{stage}"><div class="panel-title">📅 {date_label} 本日の稼働速報</div>'
         f'<div class="panel-main">{flames} {n}人が参戦 ― アリーナ{stage_name}！ 合計 {fmt_duration(total)}</div>'
         f'<div class="chips">{chips}</div>'
         f'<div class="panel-note">本日開始・完了済みの記録 / 最終終了 {last_end.strftime("%H:%M")}</div></div>'
@@ -376,7 +376,11 @@ def events_html(events):
     for e in events:
         name_part = f"{esc(e['name'])}さん " if e["name"] else ""
         cls = "event-s" if e["grade"] == "S" else "event-a"
-        banners.append(f'<div class="event-banner {cls}">{name_part}{esc(e["text"])}</div>')
+        badge = "🎰 大当たり級" if e["grade"] == "S" else "🔥 激熱演出"
+        banners.append(
+            f'<div class="event-banner {cls}"><span class="event-badge">{badge}</span> '
+            f'{name_part}{esc(e["text"])}</div>'
+        )
     return "".join(banners)
 
 
@@ -398,7 +402,7 @@ def team_goal_html(team_total: float):
     if big_goal <= next_step:
         big_goal += TEAM_BIG_STEP_H
     return (
-        f'<div class="arena-panel team-panel"><div class="panel-title">🤝 TEAM ENERGY ― みんなの積み上げ</div>'
+        f'<div class="arena-panel team-panel"><div class="panel-title">🎰 共同目標BONUS ― みんなの積み上げ</div>'
         f'<div class="panel-main">累計 {fmt_total_h(team_total)}時間 / 次の節目 {int(next_step)}時間まであと{fmt_remaining(next_step - team_total)}</div>'
         f'<div class="xp-bar"><div class="xp-fill team-fill" style="width:{progress:.1f}%"></div></div>'
         f'<div class="panel-note">🏆 大目標 {int(big_goal)}時間まであと{fmt_remaining(big_goal - team_total)}</div></div>'
@@ -429,12 +433,15 @@ def fighter_cards_html(ranking, colors):
                 rival_part = f'<span class="rival">⚔️ 上の順位まであと{fmt_remaining(gap)}</span>'
         medal = MEDALS.get(r.rank, f"{r.rank}位")
         stage = aura_stage(r.days7)
-        border_color = "#ffd700" if r.rank == 1 else colors[r.key]
-        streak_part = (
-            f'<span class="streak">🔥{int(r.streak)}日連続</span>' if r.streak > 0 else ""
-        )
+        first_cls = " fighter-first" if r.rank == 1 else ""
+        if r.streak > 0 and r.today_h > 0:
+            streak_part = f'<span class="streak">🔥連チャン中 {int(r.streak)}日連続</span>'
+        elif r.streak > 0:
+            streak_part = f'<span class="streak">🔥連続参戦 {int(r.streak)}日継続中</span>'
+        else:
+            streak_part = ""
         lvup_part = (
-            '<span class="lvup">🎉 今日LvUP!</span>'
+            '<span class="lvup">🎰 本日LEVEL UP!</span>'
             if (
                 r.today_h > 0
                 and r.today_max <= LONG_SESSION_H
@@ -444,7 +451,7 @@ def fighter_cards_html(ranking, colors):
         )
         total_label = fmt_duration(total) if total < 1 else f"{fmt_total_h(total)}時間"
         cards.append(
-            f'<div class="fighter aura-{stage}" style="border-color:{border_color}">'
+            f'<div class="fighter aura-{stage}{first_cls}">'
             f'<div class="fighter-head"><span class="medal">{medal}</span>'
             f'<span class="fighter-name" style="color:{colors[r.key]}">{esc(r.key)}</span>'
             f'<span class="fighter-hours">{total_label}</span></div>'
@@ -483,7 +490,7 @@ def period_rows_html(period, colors, week_start=None, today=None):
             f'<div class="period-row"><div class="period-head"><span class="medal">{medal}</span>'
             f'<span class="period-name">{esc(r.key)}</span>'
             f'<span class="period-hours">{fmt_duration(r.total_h)}{king}</span></div>'
-            f'<div class="xp-bar"><div class="xp-fill" style="width:{width:.1f}%;background:{colors[r.key]}"></div></div>'
+            f'<div class="xp-bar"><div class="xp-fill" style="width:{width:.1f}%;box-shadow:inset 0 0 0 2px {colors[r.key]},0 0 14px rgba(255,215,0,0.8)"></div></div>'
             f'{dots}</div>'
         )
     return "".join(rows)
@@ -516,95 +523,177 @@ def heatmap_html(user_dates_hours: dict, today: date):
 
 CSS = """
 <style>
-.stApp { background: radial-gradient(circle at 20% 0%, #2a0a4a 0%, #0b0018 55%, #000000 100%); color: #ffffff; }
-.arena-title { font-size: clamp(1.8rem, 8vw, 3.2rem); font-weight: 900; text-align: center;
-  background: linear-gradient(90deg, #ff2e88, #ffe600, #00e5ff, #7c4dff, #ff2e88); background-size: 300% 100%;
-  -webkit-background-clip: text; background-clip: text; color: transparent;
-  animation: shine 4s linear infinite; margin-bottom: 0; overflow-wrap: anywhere; }
-@keyframes shine { 0% { background-position: 0% 50%; } 100% { background-position: 300% 50%; } }
-.arena-sub { text-align: center; font-size: 1.05rem; color: #ffd54f; font-weight: 700; margin-top: 0; }
-.arena-panel { border-radius: 16px; padding: 16px; margin: 12px 0; background: rgba(255,255,255,0.06);
-  border: 2px solid rgba(255,255,255,0.18); min-width: 0; overflow-wrap: anywhere; }
-.awake-1 { border-color: #ff6d00; box-shadow: 0 0 16px rgba(255,109,0,0.55); }
-.awake-2 { border-color: #ff2e88; box-shadow: 0 0 24px rgba(255,46,136,0.65); }
-.awake-3 { border-color: #00e5ff; box-shadow: 0 0 34px rgba(0,229,255,0.8); }
-.team-panel { border-color: #00ff9d; box-shadow: 0 0 20px rgba(0,255,157,0.45); }
-.panel-title { font-size: 1.15rem; font-weight: 900; }
-.panel-main { font-size: 1.25rem; font-weight: 900; color: #ffe600; margin: 6px 0; }
-.panel-note { font-size: 0.85rem; color: #cfd8dc; margin-top: 6px; }
+/* ===== パチンコチラシ風: 虹×金×光線×宝石（演出・デザインのみ） ===== */
+.stApp { color: #ffffff;
+  background:
+    radial-gradient(circle at 50% -10%, rgba(255,230,0,0.55) 0%, rgba(255,46,136,0.35) 28%, transparent 55%),
+    radial-gradient(circle at 0% 30%, rgba(0,229,255,0.35) 0%, transparent 45%),
+    radial-gradient(circle at 100% 60%, rgba(124,77,255,0.45) 0%, transparent 50%),
+    repeating-conic-gradient(from 0deg at 50% -20%, rgba(255,215,0,0.13) 0deg 6deg, transparent 6deg 12deg),
+    linear-gradient(180deg, #2a0a4a 0%, #12002e 45%, #000000 100%);
+  background-attachment: fixed; }
+.gem-strip { height: 18px; margin: 6px 0; border-radius: 999px;
+  background:
+    radial-gradient(circle at 9px 50%, #ff2e88 0 5px, #ffd700 6px 8px, transparent 9px),
+    radial-gradient(circle at 9px 50%, #00e5ff 0 5px, #ffd700 6px 8px, transparent 9px),
+    linear-gradient(90deg, #8a5a00, #ffd700, #fff3b0, #ffd700, #8a5a00);
+  background-size: 54px 18px, 54px 18px, 100% 100%;
+  background-position: 0 0, 27px 0, 0 0; background-repeat: repeat-x, repeat-x, no-repeat;
+  box-shadow: 0 0 16px rgba(255,215,0,0.8), inset 0 2px 3px rgba(255,255,255,0.8); }
+.arena-title { font-size: clamp(2rem, 9vw, 3.6rem); font-weight: 900; text-align: center;
+  letter-spacing: 0.02em; line-height: 1.15; color: #ffd700;
+  background: linear-gradient(180deg, #fff9c4 0%, #ffe600 22%, #ff9100 45%, #ff2e88 68%, #7c4dff 88%, #00e5ff 100%);
+  background-size: 100% 220%;
+  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+  -webkit-text-stroke: 2px rgba(255,215,0,0.9);
+  filter: drop-shadow(0 3px 0 #7a2d00) drop-shadow(0 6px 0 rgba(0,0,0,0.55)) drop-shadow(0 0 18px rgba(255,46,136,0.75));
+  animation: title-shine 3.2s ease-in-out infinite alternate; margin: 4px 0; overflow-wrap: anywhere; }
+@keyframes title-shine { 0% { background-position: 50% 0%; } 100% { background-position: 50% 100%; } }
+.arena-sub { text-align: center; font-size: clamp(1rem, 4.5vw, 1.3rem); font-weight: 900; margin: 2px 0 8px;
+  color: #ffe600; text-shadow: 0 2px 0 #7a2d00, 0 0 14px rgba(255,230,0,0.9); overflow-wrap: anywhere; }
+/* 金・虹の二重枠（background多重レイヤー） */
+.arena-panel, .fighter, .period-row { border-radius: 16px; border: 3px solid transparent;
+  background:
+    linear-gradient(160deg, rgba(24,0,48,0.96), rgba(8,0,24,0.97)) padding-box,
+    linear-gradient(135deg, #fff3b0, #ffd700 22%, #ff2e88 48%, #00e5ff 72%, #ffd700) border-box;
+  box-shadow: 0 0 22px rgba(255,215,0,0.45), inset 0 0 24px rgba(124,77,255,0.35);
+  min-width: 0; overflow-wrap: anywhere; position: relative; }
+.arena-panel { padding: 16px; margin: 12px 0; }
+.arena-panel::after, .fighter::after { content: ""; position: absolute; inset: 0; border-radius: 13px;
+  pointer-events: none; z-index: 0; }
+.arena-panel > *, .fighter > * { position: relative; z-index: 1; }
+.arena-panel::after, .fighter::after {
+  background: linear-gradient(115deg, rgba(255,255,255,0.22) 0%, transparent 32%),
+    radial-gradient(circle at 12px 12px, rgba(255,46,136,0.95) 0 4px, rgba(255,215,0,0.9) 5px 7px, transparent 8px),
+    radial-gradient(circle at calc(100% - 12px) 12px, rgba(0,229,255,0.95) 0 4px, rgba(255,215,0,0.9) 5px 7px, transparent 8px); }
+.awake-1 { box-shadow: 0 0 26px rgba(255,109,0,0.8), inset 0 0 24px rgba(255,109,0,0.3); }
+.awake-2 { box-shadow: 0 0 32px rgba(255,46,136,0.9), inset 0 0 26px rgba(255,46,136,0.35); }
+.awake-3 { box-shadow: 0 0 42px rgba(0,229,255,0.95), 0 0 70px rgba(255,230,0,0.5), inset 0 0 28px rgba(0,229,255,0.35); }
+.team-panel { box-shadow: 0 0 30px rgba(0,255,157,0.65), 0 0 50px rgba(255,215,0,0.4), inset 0 0 24px rgba(0,255,157,0.25); }
+.panel-title { font-size: 1.2rem; font-weight: 900; color: #ffffff;
+  text-shadow: 0 2px 0 #4a148c, 0 0 12px rgba(255,46,136,0.8); }
+.panel-main { font-size: clamp(1.3rem, 5.5vw, 1.7rem); font-weight: 900; margin: 6px 0; color: #ffe600;
+  text-shadow: 0 2px 0 #7a2d00, 0 0 16px rgba(255,230,0,0.85); }
+.panel-note { font-size: 0.88rem; color: #e1f5fe; margin-top: 6px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
-.chip { border: 2px solid #fff; border-radius: 999px; padding: 4px 12px; font-weight: 800;
-  background: rgba(0,0,0,0.45); overflow-wrap: anywhere; }
-.event-banner { border-radius: 14px; padding: 14px; margin: 10px 0; text-align: center;
-  font-size: 1.3rem; font-weight: 900; overflow-wrap: anywhere; position: relative; overflow: hidden; }
-.event-s { background: linear-gradient(90deg, #ff2e88, #ffe600, #00e5ff); color: #1a0033;
-  box-shadow: 0 0 30px rgba(255,230,0,0.85); }
-.event-a { background: rgba(0,229,255,0.16); border: 2px solid #00e5ff; color: #ffffff;
-  box-shadow: 0 0 18px rgba(0,229,255,0.55); }
+.chip { border: 2px solid #ffd700; border-radius: 999px; padding: 4px 12px; font-weight: 900; color: #ffffff;
+  background: linear-gradient(180deg, rgba(74,20,140,0.95), rgba(0,0,0,0.9));
+  box-shadow: 0 0 12px rgba(255,215,0,0.65), inset 0 1px 2px rgba(255,255,255,0.7); overflow-wrap: anywhere; }
+.event-banner { border-radius: 14px; padding: 16px 14px; margin: 12px 0; text-align: center;
+  font-size: clamp(1.25rem, 5.5vw, 1.6rem); font-weight: 900; overflow-wrap: anywhere;
+  position: relative; overflow: hidden; border: 3px solid #ffd700; }
+.event-s { color: #1a0033;
+  background:
+    radial-gradient(circle at 14px 14px, #ffffff 0 4px, #ffd700 5px 8px, transparent 9px),
+    repeating-conic-gradient(from 0deg at 50% 50%, rgba(255,255,255,0.35) 0deg 8deg, transparent 8deg 16deg),
+    linear-gradient(90deg, #ff2e88, #ffe600, #00ff9d, #00e5ff, #ff2e88);
+  background-size: 44px 28px, 100% 100%, 220% 100%;
+  box-shadow: 0 0 38px rgba(255,230,0,0.95), 0 0 70px rgba(255,46,136,0.7);
+  animation: event-glow 1.6s ease-in-out infinite alternate; }
+.event-a { color: #ffffff;
+  background:
+    radial-gradient(circle at 14px 14px, #ffe600 0 4px, #ff6d00 5px 8px, transparent 9px),
+    linear-gradient(rgba(0,0,0,0.38), rgba(0,0,0,0.38)),
+    linear-gradient(90deg, #b71c1c, #ff2e88, #ff6d00);
+  background-size: 44px 28px, 100% 100%, 100% 100%;
+  text-shadow: 0 2px 0 rgba(0,0,0,0.6);
+  box-shadow: 0 0 28px rgba(255,46,136,0.9); }
+@keyframes event-glow { 0% { background-position: 0 0, 0 0, 0% 50%; filter: brightness(1); }
+  100% { background-position: 0 0, 0 0, 100% 50%; filter: brightness(1.18); } }
+.event-badge { display: inline-block; padding: 2px 14px; margin: 2px 4px; border-radius: 999px;
+  background: linear-gradient(180deg, #fff9c4, #ffd700 55%, #ff9100); color: #4a1000;
+  border: 2px solid #ffffff; box-shadow: 0 0 16px rgba(255,215,0,0.95), inset 0 1px 2px #ffffff;
+  text-shadow: none; }
 .emoji-rain { position: fixed; inset: 0; pointer-events: none; z-index: 9999; overflow: hidden; }
 .emoji-rain span { position: absolute; top: -8vh; font-size: 2rem; opacity: 0;
   animation: rain-fall 1.8s ease-in 1 forwards; }
 @keyframes rain-fall { 0% { transform: translateY(0) rotate(0deg); opacity: 1; }
   100% { transform: translateY(115vh) rotate(300deg); opacity: 0.9; } }
-.fighter-grid { display: grid; grid-template-columns: 1fr; gap: 14px; margin: 12px 0; }
+.fighter-grid { display: grid; grid-template-columns: 1fr; gap: 16px; margin: 12px 0; }
 @media (min-width: 900px) { .fighter-grid { grid-template-columns: 1fr 1fr; } }
-.fighter { position: relative; border-radius: 16px; padding: 16px; background: rgba(255,255,255,0.06);
-  border: 2px solid #ffffff; min-width: 0; overflow-wrap: anywhere; isolation: isolate; }
-.aura-1 { box-shadow: 0 0 12px rgba(255,109,0,0.6); }
-.aura-2 { box-shadow: 0 0 20px rgba(255,46,136,0.75); }
-.aura-3 { box-shadow: 0 0 28px rgba(0,229,255,0.85); }
-.aura-4 { box-shadow: 0 0 36px rgba(0,255,157,0.95); overflow: hidden; }
+.fighter { padding: 16px; isolation: isolate; }
+.fighter-first { background:
+    linear-gradient(160deg, rgba(58,32,0,0.97), rgba(24,8,0,0.97)) padding-box,
+    linear-gradient(135deg, #ffffff, #ffd700 25%, #ff9100 50%, #ffd700 75%, #fff3b0) border-box;
+  box-shadow: 0 0 40px rgba(255,215,0,0.95), 0 0 80px rgba(255,145,0,0.55), inset 0 0 30px rgba(255,215,0,0.3); }
+.aura-1 { box-shadow: 0 0 20px rgba(255,109,0,0.75), inset 0 0 20px rgba(255,109,0,0.25); }
+.aura-2 { box-shadow: 0 0 28px rgba(255,46,136,0.9), inset 0 0 22px rgba(255,46,136,0.3); }
+.aura-3 { box-shadow: 0 0 36px rgba(0,229,255,0.95), inset 0 0 24px rgba(0,229,255,0.3); }
+.aura-4 { box-shadow: 0 0 44px rgba(0,255,157,0.95), 0 0 80px rgba(255,230,0,0.5); overflow: hidden; }
 .aura-4::before { content: ""; position: absolute; inset: -60%; z-index: -1;
-  background: conic-gradient(from 0deg, transparent, rgba(0,255,157,0.35), transparent, rgba(255,46,136,0.35), transparent);
+  background: conic-gradient(from 0deg, transparent, rgba(0,255,157,0.4), transparent, rgba(255,46,136,0.4), transparent, rgba(255,230,0,0.4), transparent);
   animation: aura-spin 5s linear 2; }
 @keyframes aura-spin { to { transform: rotate(360deg); } }
+.fighter.fighter-first { box-shadow: 0 0 40px rgba(255,215,0,0.95), 0 0 80px rgba(255,145,0,0.55), inset 0 0 30px rgba(255,215,0,0.3); }
 .fighter-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-.medal { font-size: 1.7rem; }
-.fighter-name { font-size: 1.45rem; font-weight: 900; min-width: 0; overflow-wrap: anywhere; }
-.fighter-hours { margin-left: auto; font-size: 1.7rem; font-weight: 900; color: #00e5ff; }
-.fighter-title { font-size: 1.05rem; color: #ffe600; font-weight: 800; margin: 4px 0; }
-.aura-label { color: #cfd8dc; font-size: 0.9rem; }
+.medal { font-size: 2rem; filter: drop-shadow(0 0 8px rgba(255,215,0,0.9)); }
+.fighter-name { font-size: 1.5rem; font-weight: 900; min-width: 0; overflow-wrap: anywhere;
+  text-shadow: 0 2px 0 rgba(0,0,0,0.85), 0 0 12px rgba(255,255,255,0.35); }
+.fighter-hours { margin-left: auto; font-size: clamp(1.7rem, 7vw, 2.3rem); font-weight: 900; color: #ffd700;
+  background: linear-gradient(180deg, #fff9c4, #ffe600 40%, #ff9100 75%, #ffd700);
+  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 2px 0 #7a2d00) drop-shadow(0 0 12px rgba(255,215,0,0.8)); }
+.fighter-title { font-size: 1.1rem; color: #ffe600; font-weight: 900; margin: 4px 0;
+  text-shadow: 0 1px 0 rgba(0,0,0,0.8), 0 0 10px rgba(255,230,0,0.6); }
+.aura-label { color: #e1f5fe; font-size: 0.92rem; }
 .xp-row { display: flex; align-items: center; gap: 8px; margin: 8px 0; flex-wrap: wrap; }
-.lvup { color: #00ff9d; font-weight: 900; }
-.lv { font-weight: 900; color: #00ff9d; white-space: nowrap; }
-.xp-bar { flex: 1; min-width: 120px; display: flex; height: 16px; border-radius: 999px; overflow: hidden;
-  background: rgba(255,255,255,0.14); }
-.xp-fill { height: 100%; background: linear-gradient(90deg, #00e5ff, #00ff9d);
-  box-shadow: 0 0 10px rgba(0,229,255,0.8); }
-.xp-today { background: linear-gradient(90deg, #ffe600, #ff6d00); }
-.team-fill { background: linear-gradient(90deg, #00ff9d, #ffe600); }
-.xp-remain { font-size: 0.9rem; font-weight: 700; white-space: nowrap; }
-.fighter-sub { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.95rem; }
-.next-title.hot { color: #ffe600; font-weight: 900; }
-.rival { color: #ff8a80; font-weight: 800; }
-.streak { font-weight: 800; }
-.period-row { border-radius: 14px; padding: 12px 14px; margin: 10px 0;
-  background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.2);
-  min-width: 0; overflow-wrap: anywhere; }
+.lvup { color: #00ff9d; font-weight: 900; text-shadow: 0 0 10px rgba(0,255,157,0.9); }
+.lv { font-weight: 900; color: #00ff9d; white-space: nowrap; text-shadow: 0 0 10px rgba(0,255,157,0.8); }
+.xp-bar { flex: 1; min-width: 120px; display: flex; height: 18px; border-radius: 999px; overflow: hidden;
+  background: rgba(0,0,0,0.65); border: 1px solid rgba(255,215,0,0.7);
+  box-shadow: inset 0 2px 4px rgba(0,0,0,0.8), 0 0 10px rgba(255,215,0,0.4); }
+.xp-fill { height: 100%;
+  background: linear-gradient(180deg, rgba(255,255,255,0.85), transparent 45%),
+    linear-gradient(90deg, #00e5ff, #00ff9d, #ffe600);
+  box-shadow: 0 0 14px rgba(0,229,255,0.9); }
+.xp-today { background: linear-gradient(180deg, rgba(255,255,255,0.9), transparent 45%),
+    linear-gradient(90deg, #ffe600, #ff6d00, #ff2e88); }
+.team-fill { background: linear-gradient(180deg, rgba(255,255,255,0.85), transparent 45%),
+    linear-gradient(90deg, #00ff9d, #ffe600, #ff9100); }
+.xp-remain { font-size: 0.92rem; font-weight: 800; white-space: nowrap; color: #ffffff; }
+.fighter-sub { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.97rem; color: #ffffff; }
+.next-title.hot { color: #ffe600; font-weight: 900; text-shadow: 0 0 12px rgba(255,230,0,0.9); }
+.rival { color: #ff8a80; font-weight: 900; }
+.streak { font-weight: 900; color: #ffcc80; text-shadow: 0 0 10px rgba(255,109,0,0.85); }
+.period-row { padding: 12px 14px; margin: 10px 0; }
 .period-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
-.period-name { font-size: 1.2rem; font-weight: 900; min-width: 0; overflow-wrap: anywhere; }
-.period-hours { margin-left: auto; font-size: 1.25rem; font-weight: 900; color: #00e5ff; }
+.period-name { font-size: 1.25rem; font-weight: 900; min-width: 0; overflow-wrap: anywhere; color: #ffffff;
+  text-shadow: 0 2px 0 rgba(0,0,0,0.85); }
+.period-hours { margin-left: auto; font-size: clamp(1.3rem, 5.5vw, 1.7rem); font-weight: 900; color: #ffd700;
+  text-shadow: 0 2px 0 #7a2d00, 0 0 14px rgba(255,215,0,0.85); }
 .dots { display: flex; gap: 6px; margin-top: 8px; }
-.dot { flex: 1; text-align: center; padding: 4px 0; border-radius: 8px; font-size: 0.85rem;
-  border: 1px solid rgba(255,255,255,0.35); color: #90a4ae; }
-.dot.on { background: #bf360c; color: #ffffff; font-weight: 900; box-shadow: 0 0 10px rgba(255,109,0,0.8); }
+.dot { flex: 1; text-align: center; padding: 4px 0; border-radius: 999px; font-size: 0.85rem;
+  border: 1px solid rgba(255,215,0,0.55); color: #b0bec5; background: rgba(0,0,0,0.55); }
+.dot.on { color: #ffffff; font-weight: 900; border-color: #ffd700;
+  background: radial-gradient(circle at 50% 35%, #fff9c4, #ff9100 55%, #bf360c);
+  box-shadow: 0 0 14px rgba(255,145,0,0.95); text-shadow: 0 1px 2px rgba(0,0,0,0.7); }
 .dot.today { border: 2px solid #ffffff; }
 .badge-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
-.badge-chip { border: 2px solid #ffe600; color: #ffe600; border-radius: 999px; padding: 4px 12px;
-  font-weight: 800; background: rgba(255,230,0,0.1); box-shadow: 0 0 10px rgba(255,230,0,0.45); }
+.badge-chip { border: 2px solid #ffd700; color: #ffe600; border-radius: 999px; padding: 4px 12px;
+  font-weight: 900; background: linear-gradient(180deg, rgba(74,20,140,0.95), rgba(0,0,0,0.9));
+  box-shadow: 0 0 14px rgba(255,215,0,0.7), inset 0 1px 2px rgba(255,255,255,0.7); }
 .heatmap { display: grid; grid-template-rows: repeat(7, 14px); grid-auto-flow: column;
   grid-auto-columns: 14px; gap: 3px; overflow-x: auto; padding: 6px 0; }
-.heat-cell { width: 14px; height: 14px; border-radius: 3px; background: rgba(255,255,255,0.12); }
-.heat-cell.h1 { background: rgba(0,229,255,0.45); }
-.heat-cell.h2 { background: rgba(0,229,255,0.8); box-shadow: 0 0 6px rgba(0,229,255,0.7); }
-.heat-cell.h3 { background: #00ff9d; box-shadow: 0 0 8px rgba(0,255,157,0.9); }
+.heat-cell { width: 14px; height: 14px; border-radius: 3px; background: rgba(255,255,255,0.14); }
+.heat-cell.h1 { background: rgba(255,145,0,0.65); }
+.heat-cell.h2 { background: #ff9100; box-shadow: 0 0 7px rgba(255,145,0,0.85); }
+.heat-cell.h3 { background: linear-gradient(180deg, #fff9c4, #ffd700); box-shadow: 0 0 10px rgba(255,215,0,0.95); }
 .heat-cell.future { background: transparent; }
-.stApp h1, .stApp h2, .stApp h3, [data-testid="stMetricLabel"] { color: #ffffff; }
-div[data-testid="stMetric"] { background: rgba(255,255,255,0.06); border: 1px solid rgba(0,229,255,0.45);
-  border-radius: 14px; padding: 12px; box-shadow: 0 0 14px rgba(0,229,255,0.25); }
-div[data-testid="stMetricValue"] { font-size: 2.2rem; font-weight: 900; color: #ffe600; }
+.stApp h1, .stApp h2, .stApp h3, [data-testid="stMetricLabel"] { color: #ffffff;
+  text-shadow: 0 2px 0 rgba(74,20,140,0.9), 0 0 14px rgba(255,46,136,0.55); }
+div[data-testid="stMetric"] { border-radius: 14px; padding: 12px; border: 2px solid transparent;
+  background: linear-gradient(160deg, rgba(24,0,48,0.96), rgba(8,0,24,0.97)) padding-box,
+    linear-gradient(135deg, #ffd700, #ff2e88, #00e5ff) border-box;
+  box-shadow: 0 0 20px rgba(255,215,0,0.5); }
+div[data-testid="stMetricValue"] { font-size: clamp(1.8rem, 7vw, 2.4rem); font-weight: 900; color: #ffd700;
+  text-shadow: 0 2px 0 #7a2d00, 0 0 16px rgba(255,215,0,0.85); }
+.stApp button { border: 2px solid #ffd700 !important; font-weight: 900 !important;
+  box-shadow: 0 0 14px rgba(255,215,0,0.6); }
+@media (max-width: 600px) { .stApp { background-attachment: scroll; }
+  div[data-testid="stMetric"] { padding: 8px; }
+  div[data-testid="stMetricValue"] { font-size: 1.35rem; } }
 @media (prefers-reduced-motion: reduce) {
-  .arena-title, .aura-4::before, .emoji-rain span { animation: none !important; }
+  .arena-title, .aura-4::before, .emoji-rain span, .event-s { animation: none !important; transition: none !important; }
   .emoji-rain { display: none; }
 }
 </style>
@@ -619,11 +708,13 @@ def main():
 
     st.set_page_config(page_title="🔥 もくもくアリーナ", layout="wide")
     st.markdown(CSS, unsafe_allow_html=True)
+    st.markdown('<div class="gem-strip" aria-hidden="true"></div>', unsafe_allow_html=True)
     st.markdown('<p class="arena-title">🔥 もくもくアリーナ 🔥</p>', unsafe_allow_html=True)
     st.markdown(
-        '<p class="arena-sub">朝活バトルロイヤル ― みんなで光るアリーナ ―</p>',
+        '<p class="arena-sub">CR超集中連撃 ― 朝活で大当たりを狙え！ ―</p>',
         unsafe_allow_html=True,
     )
+    st.markdown('<div class="gem-strip" aria-hidden="true"></div>', unsafe_allow_html=True)
 
     if st.button("更新 🔄 データを再集計する"):
         with get_db_session() as sess:
@@ -644,7 +735,7 @@ def main():
             today_panel_html(today, df, [], {}), unsafe_allow_html=True
         )
         st.markdown(team_goal_html(0.0), unsafe_allow_html=True)
-        st.markdown("## ⚔️ シーズンバトル")
+        st.markdown("## ⚔️ シーズンバトル【稼働ランキング】")
         st.markdown(period_rows_html(pd.DataFrame(), {}), unsafe_allow_html=True)
         return
 
@@ -689,7 +780,7 @@ def main():
     ]
     ranking["title"] = [title_for(t) for t in ranking["total_h"]]
 
-    # ---------- 今日の戦況 ----------
+    # ---------- 本日の稼働速報 ----------
     today_df = df[df["date"] == today]
     st.markdown(today_panel_html(today, today_df, order, colors), unsafe_allow_html=True)
 
@@ -711,11 +802,11 @@ def main():
     st.markdown(team_goal_html(float(df["duration_hours"].sum())), unsafe_allow_html=True)
 
     # ---------- ファイターカード ----------
-    st.markdown("## 🏆 ファイターカード")
+    st.markdown("## 🎰 出陣ファイター")
     st.markdown(fighter_cards_html(ranking, colors), unsafe_allow_html=True)
 
     # ---------- 週間・月間 ----------
-    st.markdown("## ⚔️ シーズンバトル")
+    st.markdown("## ⚔️ シーズンバトル【稼働ランキング】")
     week_start = today - timedelta(days=today.weekday())
     month_start = today.replace(day=1)
     tab_week, tab_month = st.tabs(["今週", "今月"])
@@ -741,10 +832,10 @@ def main():
 
     cheer = random.Random(today.isoformat()).choice(
         [
-            "今日の1時間が、未来の自分を救う！",
-            "布団の誘惑に勝って、今日も点火！",
-            "積み上げは裏切らない！",
-            "みんなの1時間が、アリーナを光らせる！",
+            "今日の積み上げが、大当たりへの近道！",
+            "布団の誘惑を振り切って、激熱スタート！",
+            "積み上げは裏切らない！次の連チャンへ！",
+            "みんなの積み上げで、アリーナが虹色に光る！",
         ]
     )
     st.markdown(f"### 📣 {cheer}")
