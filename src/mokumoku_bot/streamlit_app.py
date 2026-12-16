@@ -27,7 +27,7 @@ COMEBACK_DAYS = 7  # おかえり判定の空白日数
 SELF_BEST_MIN_DAYS = 14  # 自己ベスト判定に必要な過去参戦日数
 TEAM_STEP_H = 100.0  # 共同目標の小節目
 TEAM_BIG_STEP_H = 500.0  # 共同目標の大目標刻み
-USER_COLORS = ["#ff2e88", "#00ff9d", "#7c4dff", "#ff6d00", "#448aff", "#ff5252"]
+USER_COLORS = ["#ff2e88", "#2eff6a", "#00e5ff", "#ff9d00", "#c77dff", "#ff5252"]
 EPS = 1e-9  # 浮動小数点誤差の許容値
 AURA_NAMES = ["通常", "点火", "燃焼", "覚醒", "超覚醒MAX"]
 MEDALS = {1: "🥇", 2: "🥈", 3: "🥉"}
@@ -345,7 +345,8 @@ def today_panel_html(today, today_df, order, colors):
     date_label = f"{today.month}月{today.day}日({weekday})"
     if today_df.empty:
         return (
-            f'<div class="arena-panel awake-0"><div class="panel-title">📅 {date_label} 本日の稼働速報</div>'
+            f'<div class="arena-panel awake-0"><div class="tag-row"><span class="stamp-tag">速報</span></div>'
+            f'<div class="panel-title">📅 {date_label} 本日の稼働速報</div>'
             f'<div class="panel-main">🌌 今日の記録はこれから ― 最初の1回で点火しよう</div>'
             f'<div class="panel-note">本日開始・完了済みの記録を表示しています</div></div>'
         )
@@ -362,8 +363,9 @@ def today_panel_html(today, today_df, order, colors):
     total = today_df["duration_hours"].sum()
     last_end = today_df["end"].max()
     return (
-        f'<div class="arena-panel awake-{stage}"><div class="panel-title">📅 {date_label} 本日の稼働速報</div>'
-        f'<div class="panel-main">{flames} {n}人が参戦 ― アリーナ{stage_name}！ 合計 {fmt_duration(total)}</div>'
+        f'<div class="arena-panel awake-{stage}"><div class="tag-row"><span class="diag-tag">{n}人参戦</span></div>'
+        f'<div class="panel-title">📅 {date_label} 本日の稼働速報</div>'
+        f'<div class="panel-main"><span class="plate">{flames} {n}人が参戦 ― アリーナ{stage_name}！ 合計 {fmt_duration(total)}</span></div>'
         f'<div class="chips">{chips}</div>'
         f'<div class="panel-note">本日開始・完了済みの記録 / 最終終了 {last_end.strftime("%H:%M")}</div></div>'
     )
@@ -402,8 +404,10 @@ def team_goal_html(team_total: float):
     if big_goal <= next_step:
         big_goal += TEAM_BIG_STEP_H
     return (
-        f'<div class="arena-panel team-panel"><div class="panel-title">🎰 共同目標BONUS ― みんなの積み上げ</div>'
-        f'<div class="panel-main">累計 {fmt_total_h(team_total)}時間 / 次の節目 {int(next_step)}時間まであと{fmt_remaining(next_step - team_total)}</div>'
+        f'<div class="arena-panel team-panel"><div class="tag-row"><span class="stamp-tag">BONUS</span>'
+        f'<span class="diag-tag">次の節目 {int(next_step)}時間</span></div>'
+        f'<div class="panel-title">🎰 共同目標BONUS ― みんなの積み上げ</div>'
+        f'<div class="panel-main"><span class="plate">累計 {fmt_total_h(team_total)}時間 / 次の節目 {int(next_step)}時間まであと{fmt_remaining(next_step - team_total)}</span></div>'
         f'<div class="xp-bar"><div class="xp-fill team-fill" style="width:{progress:.1f}%"></div></div>'
         f'<div class="panel-note">🏆 大目標 {int(big_goal)}時間まであと{fmt_remaining(big_goal - team_total)}</div></div>'
     )
@@ -450,8 +454,12 @@ def fighter_cards_html(ranking, colors):
             else ""
         )
         total_label = fmt_duration(total) if total < 1 else f"{fmt_total_h(total)}時間"
+        crown = "👑" if r.rank == 1 else ""
+        streak_stamp = '<span class="stamp-tag">連チャン中</span>' if r.streak > 0 and r.today_h > 0 else ""
         cards.append(
-            f'<div class="fighter aura-{stage}{first_cls}">'
+            f'<div class="fighter aura-{stage}{first_cls}" style="--user-color:{colors[r.key]}">'
+            f'<div class="fx-clip" aria-hidden="true"><div class="fx"></div></div>'
+            f'<div class="tag-row"><span class="diag-tag">{medal}{crown}</span>{streak_stamp}</div>'
             f'<div class="fighter-head"><span class="medal">{medal}</span>'
             f'<span class="fighter-name" style="color:{colors[r.key]}">{esc(r.key)}</span>'
             f'<span class="fighter-hours">{total_label}</span></div>'
@@ -486,11 +494,12 @@ def period_rows_html(period, colors, week_start=None, today=None):
                     cls += " today"
                 dot_spans.append(f'<span class="{cls}">{"月火水木金土日"[offset]}</span>')
             dots = f'<div class="dots">{"".join(dot_spans)}</div>'
+        king_tag = '<div class="tag-row"><span class="diag-tag">👑日数王</span></div>' if king else ""
         rows.append(
-            f'<div class="period-row"><div class="period-head"><span class="medal">{medal}</span>'
+            f'<div class="period-row">{king_tag}<div class="period-head"><span class="medal">{medal}</span>'
             f'<span class="period-name">{esc(r.key)}</span>'
             f'<span class="period-hours">{fmt_duration(r.total_h)}{king}</span></div>'
-            f'<div class="xp-bar"><div class="xp-fill" style="width:{width:.1f}%;box-shadow:inset 0 0 0 2px {colors[r.key]},0 0 14px rgba(255,215,0,0.8)"></div></div>'
+            f'<div class="xp-bar"><div class="xp-fill season-fill" style="width:{width:.1f}%;box-shadow:inset 0 0 0 2px {colors[r.key]},0 0 14px rgba(255,210,31,0.8)"></div></div>'
             f'{dots}</div>'
         )
     return "".join(rows)
@@ -521,180 +530,485 @@ def heatmap_html(user_dates_hours: dict, today: date):
     return f'<div class="heatmap">{"".join(cells)}</div>'
 
 
+
+def build_labels(df, today):
+    """テロップ/札/パネル共通の表示文字列を1回だけ作る純関数（実データのみ）。"""
+    weekday = "月火水木金土日"[today.weekday()]
+    date_label = f"{today.month}月{today.day}日({weekday})"
+    labels = {"date_label": date_label, "a": [], "b": [], "c": []}
+    if df.empty:
+        labels["a"] = [f"{date_label} 今日の記録はこれから ― 最初の1回で点火しよう",
+                       "朝活で大当たりを狙え！"]
+        labels["b"] = ["🎰 出陣ファイター", "朝活で大当たりを狙え！"]
+        labels["c"] = ["🎺 号砲待ち ― 全員横一線、最初の1回で首位だ！"]
+        return labels
+    today_df = df[df["date"] == today]
+    if today_df.empty:
+        labels["a"].append(f"{date_label} 今日の記録はこれから ― 最初の1回で点火しよう")
+    else:
+        n = today_df["key"].nunique()
+        labels["a"].append(f"{date_label} {n}人が参戦 合計{fmt_duration(today_df['duration_hours'].sum())}")
+    totals = df.groupby("key")["duration_hours"].sum().to_dict()
+    ranks = min_ranks(totals)
+    leaders = [u for u, r in ranks.items() if r == 1]
+    pairs = []
+    for u in leaders:
+        t = totals[u]
+        pairs.append(f"{u} {fmt_duration(t) if t < 1 else fmt_total_h(t) + '時間'}")
+    labels["a"].append("🥇 " + "・".join(pairs))
+    labels["a"].append("朝活で大当たりを狙え！")
+    labels["b"] = ["🎰 出陣ファイター", "⚔️ ライバル対決", "🔥 オーラ全開を狙え！",
+                   "👑 称号を狙え", "朝活で大当たりを狙え！"]
+    week_start = today - timedelta(days=today.weekday())
+    month_start = today.replace(day=1)
+    for name, start in (("今週", week_start), ("今月", month_start)):
+        period = period_ranking(df, start, today)
+        if period.empty:
+            labels["c"].append(f"{name}は号砲待ち")
+        else:
+            tops = period[period["rank"] == 1]
+            pairs = [f"{r.key} {fmt_duration(float(r.total_h))}" for r in tops.itertuples()]
+            labels["c"].append(f"{name}首位 " + "・".join(pairs))
+    week_total = df[(df["date"] >= week_start) & (df["date"] <= today)]["duration_hours"].sum()
+    week_label = fmt_duration(week_total) if 0 < week_total < 1 else f"{fmt_total_h(week_total)}時間"
+    labels["week_total_label"] = week_label
+    labels["c"].append(f"今週のチーム合計 {week_label}")
+    return labels
+
+
+def ticker_html(items, cls="ticker-red"):
+    """流れるテロップ帯（装飾。読み上げ対象外、値はlabels由来のみ）。"""
+    seq = "".join(f'<span class="ticker-item">★ {esc(i)}</span>' for i in items)
+    est_px = sum(len(i) * 17 + 60 for i in items) or 400
+    reps = max(1, math.ceil(1500 / est_px))
+    half = seq * reps
+    speed = 75.0 if cls == "ticker-gold" else 50.0
+    dur = max(10.0, est_px * reps / speed)
+    return (f'<div class="ticker {cls}" aria-hidden="true">'
+            f'<div class="ticker-track" style="--dur:{dur:.1f}s">'
+            f'<div class="ticker-half">{half}</div><div class="ticker-half">{half}</div>'
+            f'</div></div>')
+
+
+def band_html(cls="band-flame"):
+    return f'<div class="band {cls}" aria-hidden="true"></div>'
+
+
+def section(key):
+    """セクション背景コンテナ（gap=None固定、間隔はCSS）。"""
+    try:
+        return st.container(key=f"sec-{key}", gap=None)
+    except TypeError:
+        return st.container()
+
 CSS = """
 <style>
-/* ===== パチンコチラシ風: 虹×金×光線×宝石（演出・デザインのみ） ===== */
-.stApp { color: #ffffff;
+/* ===== 紹介LP密度: 暗赤紫地×金×宝石レール×テロップ×札（演出のみ） ===== */
+:root { --gold:#ffd21f; --gold2:#ff9d00; --red:#e60012; --pink:#ff2e88;
+  --cyan:#00e5ff; --green:#2eff6a; --ink:#fff7e6; --sub:#f3c9d4; }
+.stApp { color: var(--ink); font-weight: 700; font-variant-numeric: tabular-nums;
   background:
-    radial-gradient(circle at 50% -10%, rgba(255,230,0,0.55) 0%, rgba(255,46,136,0.35) 28%, transparent 55%),
-    radial-gradient(circle at 0% 30%, rgba(0,229,255,0.35) 0%, transparent 45%),
-    radial-gradient(circle at 100% 60%, rgba(124,77,255,0.45) 0%, transparent 50%),
-    repeating-conic-gradient(from 0deg at 50% -20%, rgba(255,215,0,0.13) 0deg 6deg, transparent 6deg 12deg),
-    linear-gradient(180deg, #2a0a4a 0%, #12002e 45%, #000000 100%);
+    radial-gradient(ellipse 70% 34% at 50% 0%, rgba(255,210,31,0.34), transparent 70%),
+    radial-gradient(circle at 8% 22%, rgba(255,46,136,0.30) 0, transparent 42%),
+    radial-gradient(circle at 94% 55%, rgba(0,229,255,0.22) 0, transparent 46%),
+    radial-gradient(circle, rgba(255,210,31,0.30) 0 1.6px, transparent 2.4px),
+    radial-gradient(circle, rgba(255,247,230,0.20) 0 1px, transparent 1.8px),
+    repeating-linear-gradient(45deg, rgba(255,210,31,0.07) 0 8px, transparent 8px 20px),
+    linear-gradient(180deg, #2a0010 0%, #140008 48%, #1c0008 100%);
+  background-size: auto, auto, auto, 23px 23px, 37px 43px, auto, auto;
   background-attachment: fixed; }
+/* 左右固定宝石レール（モバイルでも縮小維持・操作部に重ねない） */
+.stApp::before, .stApp::after { content:""; position: fixed; top: 60px; bottom: 0;
+  width: 14px; z-index: 40; pointer-events: none;
+  background:
+    radial-gradient(circle at 50% 9px, var(--cyan) 0 4px, #fff 4.6px 5.4px, transparent 6.4px),
+    radial-gradient(circle at 50% 9px, var(--pink) 0 4px, #fff 4.6px 5.4px, transparent 6.4px),
+    radial-gradient(circle at 50% 9px, var(--gold) 0 4px, #fff 4.6px 5.4px, transparent 6.4px),
+    radial-gradient(circle at 50% 9px, var(--green) 0 4px, #fff 4.6px 5.4px, transparent 6.4px),
+    linear-gradient(90deg, #7a4a00, var(--gold), #fff3b0, var(--gold2), #7a4a00);
+  background-size: 14px 72px, 14px 72px, 14px 72px, 14px 72px, 100% 100%;
+  background-position: 0 0, 0 18px, 0 36px, 0 54px, 0 0;
+  background-repeat: repeat-y, repeat-y, repeat-y, repeat-y, no-repeat;
+  box-shadow: 0 0 14px rgba(255,210,31,0.85); height: calc(100% + 72px);
+  animation: rail-chase 1.8s steps(4) infinite; }
+.stApp::before { left: 0; } .stApp::after { right: 0; }
+@keyframes rail-chase { to { transform: translateY(-72px); } }
+.block-container { padding: 72px 24px 40px !important; max-width: 1280px; }
+/* ヘッダー（ボタンに枠・発光なし） */
+[data-testid="stHeader"] { background: linear-gradient(180deg, #3a0016, #1c0008) !important;
+  border-bottom: 3px solid var(--gold); box-shadow: 0 2px 14px rgba(255,210,31,0.55); }
+[data-testid="stHeader"] button, [data-testid="stHeader"] a {
+  border: none !important; box-shadow: none !important;
+  background: transparent !important; color: var(--gold) !important; }
+/* 標準部品の文字色（ライトテーマ端末対策） */
+[data-testid="stWidgetLabel"], [data-testid="stWidgetLabel"] p,
+[data-testid="stRadio"] label, [data-testid="stRadio"] p,
+[data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p,
+[data-testid="stExpander"] summary, [data-testid="stExpander"] summary p,
+.stApp p, .stApp li { color: var(--ink); font-weight: 700; }
+[data-testid="stCaptionContainer"] p { color: var(--sub); }
+/* セクション地（色相違い＋多層柄） */
+[class*="st-key-sec-"] { position: relative; border-radius: 18px;
+  padding: 14px 12px 18px; margin: 0; row-gap: 8px !important; overflow: visible; }
+[class*="st-key-sec-"]::before { content:""; position:absolute; inset:0; border-radius:18px;
+  pointer-events:none; z-index:0;
+  background:
+    radial-gradient(ellipse 80% 46% at 50% 0%, var(--sec-glow, rgba(255,46,136,0.30)), transparent 72%),
+    radial-gradient(ellipse 60% 40% at 50% 105%, var(--sec-glow, rgba(255,46,136,0.22)), transparent 72%),
+    repeating-conic-gradient(from 0deg at 50% -25%, rgba(255,210,31,0.10) 0deg 7deg, transparent 7deg 15deg),
+    radial-gradient(circle at 6px 8px, rgba(255,210,31,0.55) 0 3px, transparent 4px),
+    radial-gradient(circle at calc(100% - 6px) 8px, rgba(255,46,136,0.55) 0 3px, transparent 4px),
+    radial-gradient(circle, rgba(255,210,31,0.38) 0 1.6px, transparent 2.4px),
+    radial-gradient(circle, rgba(255,247,230,0.22) 0 1px, transparent 1.8px),
+    repeating-linear-gradient(45deg, rgba(255,210,31,0.08) 0 9px, transparent 9px 22px),
+    linear-gradient(180deg, var(--sec-a,#2a0010), var(--sec-b,#140008));
+  background-size: auto, auto, auto, 12px 16px, 100% 16px, 17px 23px, 37px 43px, auto, auto;
+  background-position: 0 0, 0 0, 0 0, left top, right top, 0 0, 0 0, 0 0, 0 0;
+  background-repeat: no-repeat, no-repeat, no-repeat, repeat-y, repeat-y, repeat, repeat, repeat, no-repeat; }
+[class*="st-key-sec-"] > * { position: relative; z-index: 1; }
+.st-key-sec-hero { --sec-a:#3d0018; --sec-b:#1c0008; --sec-glow:rgba(255,210,31,0.42);
+  overflow: hidden; text-align: center; }
+.st-key-sec-hero::after { content:""; position:absolute; inset:-55%; z-index:0; pointer-events:none;
+  background: repeating-conic-gradient(from 0deg at 50% 42%,
+    rgba(255,210,31,0.15) 0deg 7deg, transparent 7deg 15deg);
+  animation: hero-rays 46s linear infinite; }
+@keyframes hero-rays { to { transform: rotate(360deg); } }
+.st-key-sec-today { --sec-a:#33000f; --sec-b:#180008; --sec-glow:rgba(230,0,18,0.36); }
+.st-key-sec-team { --sec-a:#0d2a10; --sec-b:#04140a; --sec-glow:rgba(46,255,106,0.30); }
+.st-key-sec-fighter { --sec-a:#2a0033; --sec-b:#14001c; --sec-glow:rgba(255,46,136,0.34); }
+.st-key-sec-season { --sec-a:#33200a; --sec-b:#1a0d00; --sec-glow:rgba(255,157,0,0.34); }
+.st-key-sec-status { --sec-a:#00222e; --sec-b:#000d14; --sec-glow:rgba(0,229,255,0.30); }
+.st-key-sec-user { --sec-a:#2e0a2e; --sec-b:#160014; --sec-glow:rgba(199,125,255,0.32); }
+.st-key-sec-timeline { --sec-a:#241a05; --sec-b:#120c00; --sec-glow:rgba(255,210,31,0.28); }
+/* テロップ帯 */
+.ticker { overflow: hidden; height: 34px; margin: 2px 0; border-top: 3px solid var(--gold);
+  border-bottom: 3px solid var(--gold); box-shadow: 0 0 16px rgba(255,210,31,0.65);
+  display:flex; align-items:center; }
+.ticker-red { background: linear-gradient(180deg,#ff5a3c,var(--red) 55%,#8f000c); }
+.ticker-gold { background: linear-gradient(180deg,#fff3b0,var(--gold) 55%,var(--gold2)); }
+.ticker-rainbow { background: linear-gradient(90deg,#ff2e88,#ff9d00,#ffd21f,#2eff6a,#00e5ff,#c77dff); }
+.ticker-track { display:flex; width:max-content; animation: ticker-move var(--dur,18s) linear infinite; }
+.ticker-half { display:flex; white-space:nowrap; }
+.ticker-item { font-weight:900; font-size:1rem; letter-spacing:0.12em; padding:0 18px;
+  color:#fff7e6; text-shadow:1.5px 0 0 #140008,-1.5px 0 0 #140008,0 1.5px 0 #140008,0 -1.5px 0 #140008; }
+.ticker-gold .ticker-item { color:#4a1000; text-shadow:none; }
+@keyframes ticker-move { to { transform: translateX(-50%); } }
+/* 炎帯・宝石炎金帯・締め金帯 */
+.band { height: 20px; margin: 2px 0; }
+.band-flame { background:
+  radial-gradient(circle at 10px 100%, #fff3b0 0 4px, var(--gold) 5px 8px, var(--gold2) 9px 12px, transparent 13px),
+  radial-gradient(circle at 10px 100%, #fff 0 3px, #ff5a3c 4px 7px, var(--red) 8px 11px, transparent 12px),
+  linear-gradient(180deg,#5a2d00,#2a1200);
+  background-size: 28px 20px, 28px 20px, 100% 100%;
+  background-position: 0 0, 14px 0, 0 0; background-repeat: repeat-x, repeat-x, no-repeat;
+  box-shadow: 0 0 14px rgba(255,157,0,0.8); }
+.band-gem { height: 24px; background:
+  radial-gradient(circle at 12px 50%, var(--cyan) 0 5px, #fff 5.6px 6.4px, transparent 7.4px),
+  radial-gradient(circle at 12px 50%, var(--pink) 0 5px, #fff 5.6px 6.4px, transparent 7.4px),
+  radial-gradient(circle at 12px 50%, var(--green) 0 5px, #fff 5.6px 6.4px, transparent 7.4px),
+  radial-gradient(circle at 10px 100%, #fff3b0 0 4px, var(--gold2) 5px 9px, transparent 10px),
+  linear-gradient(90deg,#8a5a00,var(--gold),#fff3b0,var(--gold),#8a5a00);
+  background-size: 72px 24px, 72px 24px, 72px 24px, 28px 24px, 100% 100%;
+  background-position: 0 0, 24px 0, 48px 0, 0 0, 0 0;
+  background-repeat: repeat-x, repeat-x, repeat-x, repeat-x, no-repeat;
+  box-shadow: 0 0 16px rgba(255,210,31,0.85); }
+.band-close { height: 26px; background:
+  radial-gradient(circle at 13px 50%, var(--pink) 0 5px, #fff 5.6px 6.4px, transparent 7.4px),
+  radial-gradient(circle at 13px 50%, var(--cyan) 0 5px, #fff 5.6px 6.4px, transparent 7.4px),
+  linear-gradient(90deg,#8a5a00,var(--gold),#fff3b0,var(--gold),#8a5a00);
+  background-size: 52px 26px, 52px 26px, 100% 100%;
+  background-position: 0 0, 26px 0, 0 0; background-repeat: repeat-x, repeat-x, no-repeat;
+  border-radius: 999px; box-shadow: 0 0 18px rgba(255,210,31,0.9); }
 .gem-strip { height: 18px; margin: 6px 0; border-radius: 999px;
   background:
-    radial-gradient(circle at 9px 50%, #ff2e88 0 5px, #ffd700 6px 8px, transparent 9px),
-    radial-gradient(circle at 9px 50%, #00e5ff 0 5px, #ffd700 6px 8px, transparent 9px),
-    linear-gradient(90deg, #8a5a00, #ffd700, #fff3b0, #ffd700, #8a5a00);
+    radial-gradient(circle at 9px 50%, var(--pink) 0 5px, var(--gold) 6px 8px, transparent 9px),
+    radial-gradient(circle at 9px 50%, var(--cyan) 0 5px, var(--gold) 6px 8px, transparent 9px),
+    linear-gradient(90deg, #8a5a00, var(--gold), #fff3b0, var(--gold), #8a5a00);
   background-size: 54px 18px, 54px 18px, 100% 100%;
   background-position: 0 0, 27px 0, 0 0; background-repeat: repeat-x, repeat-x, no-repeat;
-  box-shadow: 0 0 16px rgba(255,215,0,0.8), inset 0 2px 3px rgba(255,255,255,0.8); }
-.arena-title { font-size: clamp(2rem, 9vw, 3.6rem); font-weight: 900; text-align: center;
-  letter-spacing: 0.02em; line-height: 1.15; color: #ffd700;
-  background: linear-gradient(180deg, #fff9c4 0%, #ffe600 22%, #ff9100 45%, #ff2e88 68%, #7c4dff 88%, #00e5ff 100%);
-  background-size: 100% 220%;
+  box-shadow: 0 0 16px rgba(255,210,31,0.8), inset 0 2px 3px rgba(255,255,255,0.8); }
+/* ヒーロー */
+.stApp .arena-title { font-size: clamp(2.6rem, 13.5vw, 5rem); font-weight: 900; text-align: center;
+  letter-spacing: 0.04em; line-height: 1.12; margin: 6px 0 2px; overflow-wrap: anywhere;
+  background: linear-gradient(180deg,#fff9c4 0%,#ffd21f 22%,#ff9d00 42%,#ff2e88 64%,#c77dff 84%,#00e5ff 100%);
   -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
-  -webkit-text-stroke: 2px rgba(255,215,0,0.9);
-  filter: drop-shadow(0 3px 0 #7a2d00) drop-shadow(0 6px 0 rgba(0,0,0,0.55)) drop-shadow(0 0 18px rgba(255,46,136,0.75));
-  animation: title-shine 3.2s ease-in-out infinite alternate; margin: 4px 0; overflow-wrap: anywhere; }
-@keyframes title-shine { 0% { background-position: 50% 0%; } 100% { background-position: 50% 100%; } }
-.arena-sub { text-align: center; font-size: clamp(1rem, 4.5vw, 1.3rem); font-weight: 900; margin: 2px 0 8px;
-  color: #ffe600; text-shadow: 0 2px 0 #7a2d00, 0 0 14px rgba(255,230,0,0.9); overflow-wrap: anywhere; }
-/* 金・虹の二重枠（background多重レイヤー） */
-.arena-panel, .fighter, .period-row { border-radius: 16px; border: 3px solid transparent;
+  filter: drop-shadow(0 2px 0 #7a2d00) drop-shadow(0 4px 0 #4a1000)
+          drop-shadow(0 7px 0 rgba(0,0,0,0.6)) drop-shadow(0 0 20px rgba(255,46,136,0.8)); }
+.stApp .arena-title span { white-space:nowrap; }
+@media (max-width:600px){ .stApp .arena-title .title-line { display:block; } }
+.stApp .arena-sub { display:inline-block; text-align:center; font-size: clamp(1rem,4.6vw,1.35rem);
+  font-weight:900; letter-spacing:0.14em; color:#ffd21f; margin:4px 0 8px; padding:6px 18px;
+  background: repeating-linear-gradient(45deg, rgba(255,210,31,0.12) 0 8px, transparent 8px 16px),
+    rgba(10,0,6,0.82);
+  border:3px solid var(--gold); outline:2px solid #fff3b0; outline-offset:-8px; border-radius:14px;
+  box-shadow:0 0 20px rgba(255,210,31,0.7); overflow-wrap:anywhere; }
+.hero-bursts { display:flex; justify-content:space-between; gap:6px; margin:2px 0; }
+.burst { display:inline-flex; align-items:center; justify-content:center; text-align:center;
+  width:64px; height:64px; flex:0 0 auto; font-weight:900; font-size:0.92rem; line-height:1.15;
+  color:#4a1000; padding:6px;
+  background: radial-gradient(circle, #fff9c4 0 34%, var(--gold) 55%, var(--gold2) 78%, var(--red) 100%);
+  clip-path: polygon(50% 0,60% 12%,76% 4%,78% 20%,94% 16%,90% 33%,100% 44%,90% 55%,98% 70%,84% 74%,86% 90%,70% 86%,62% 100%,50% 89%,37% 100%,30% 86%,14% 91%,16% 75%,2% 70%,10% 56%,0 44%,11% 33%,6% 17%,22% 20%,25% 5%,39% 12%);
+  filter: drop-shadow(0 0 10px rgba(255,210,31,0.9)); }
+.burst-pink { background: radial-gradient(circle,#fff 0 30%,#ffb3d1 52%,var(--pink) 78%,#8f0040 100%); color:#fff;
+  text-shadow:1.5px 0 0 #140008,-1.5px 0 0 #140008,0 1.5px 0 #140008,0 -1.5px 0 #140008; }
+.burst-cyan { background: radial-gradient(circle,#fff 0 30%,#b3f4ff 52%,var(--cyan) 78%,#005a6e 100%); color:#00303c; }
+.rot-l { transform: rotate(-9deg); } .rot-r { transform: rotate(9deg); }
+.chip-row { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin:8px 0 2px; }
+.feat-chip { border:2px solid #fff; border-radius:999px; padding:3px 14px; font-weight:900;
+  color:#fff; text-shadow:1.5px 0 0 #140008,-1.5px 0 0 #140008,0 1.5px 0 #140008,0 -1.5px 0 #140008;
+  box-shadow:0 3px 0 rgba(0,0,0,0.65), 0 0 12px rgba(255,255,255,0.35); }
+.feat-chip:nth-child(4n+1){background:var(--pink);transform:rotate(-1.5deg);}
+.feat-chip:nth-child(4n+2){background:#00a8c8;transform:rotate(1.5deg);}
+.feat-chip:nth-child(4n+3){background:#c77a00;transform:rotate(-1.5deg);}
+.feat-chip:nth-child(4n+4){background:#0a9e3e;transform:rotate(1.5deg);}
+/* 更新ボタン（限定セレクタ・ピル立体・光層のみ点滅） */
+.st-key-refresh button { position:relative; overflow:hidden; width:100%; min-height:52px;
+  border:3px solid #fff3b0 !important; border-radius:999px !important;
+  background: linear-gradient(180deg,#fff3b0,var(--gold) 48%,var(--gold2)) !important;
+  color:#4a1000 !important; font-weight:900 !important; letter-spacing:0.12em;
+  box-shadow:0 5px 0 #7a2d00, 0 0 22px rgba(255,210,31,0.85) !important; }
+.st-key-refresh button p { color:#4a1000 !important; font-weight:900; }
+.st-key-refresh button::after { content:""; position:absolute; inset:0; pointer-events:none;
+  background: linear-gradient(115deg, transparent 30%, rgba(255,255,255,0.75) 50%, transparent 70%);
+  transform: translateX(-120%); animation: btn-gloss 2.6s ease-in-out infinite; }
+.st-key-refresh button:active { transform:translateY(4px); box-shadow:0 1px 0 #7a2d00,0 0 22px rgba(255,210,31,0.85) !important; }
+@keyframes btn-gloss { 0%,55%{transform:translateX(-120%);} 85%,100%{transform:translateX(120%);} }
+/* パネル・カード（金二重枠＋四隅宝石＋柄） */
+.arena-panel, .fighter, .period-row { border-radius:16px; border:3px solid transparent;
   background:
-    linear-gradient(160deg, rgba(24,0,48,0.96), rgba(8,0,24,0.97)) padding-box,
-    linear-gradient(135deg, #fff3b0, #ffd700 22%, #ff2e88 48%, #00e5ff 72%, #ffd700) border-box;
-  box-shadow: 0 0 22px rgba(255,215,0,0.45), inset 0 0 24px rgba(124,77,255,0.35);
-  min-width: 0; overflow-wrap: anywhere; position: relative; }
-.arena-panel { padding: 16px; margin: 12px 0; }
-.arena-panel::after, .fighter::after { content: ""; position: absolute; inset: 0; border-radius: 13px;
-  pointer-events: none; z-index: 0; }
-.arena-panel > *, .fighter > * { position: relative; z-index: 1; }
-.arena-panel::after, .fighter::after {
-  background: linear-gradient(115deg, rgba(255,255,255,0.22) 0%, transparent 32%),
-    radial-gradient(circle at 12px 12px, rgba(255,46,136,0.95) 0 4px, rgba(255,215,0,0.9) 5px 7px, transparent 8px),
-    radial-gradient(circle at calc(100% - 12px) 12px, rgba(0,229,255,0.95) 0 4px, rgba(255,215,0,0.9) 5px 7px, transparent 8px); }
-.awake-1 { box-shadow: 0 0 26px rgba(255,109,0,0.8), inset 0 0 24px rgba(255,109,0,0.3); }
-.awake-2 { box-shadow: 0 0 32px rgba(255,46,136,0.9), inset 0 0 26px rgba(255,46,136,0.35); }
-.awake-3 { box-shadow: 0 0 42px rgba(0,229,255,0.95), 0 0 70px rgba(255,230,0,0.5), inset 0 0 28px rgba(0,229,255,0.35); }
-.team-panel { box-shadow: 0 0 30px rgba(0,255,157,0.65), 0 0 50px rgba(255,215,0,0.4), inset 0 0 24px rgba(0,255,157,0.25); }
-.panel-title { font-size: 1.2rem; font-weight: 900; color: #ffffff;
-  text-shadow: 0 2px 0 #4a148c, 0 0 12px rgba(255,46,136,0.8); }
-.panel-main { font-size: clamp(1.3rem, 5.5vw, 1.7rem); font-weight: 900; margin: 6px 0; color: #ffe600;
-  text-shadow: 0 2px 0 #7a2d00, 0 0 16px rgba(255,230,0,0.85); }
-.panel-note { font-size: 0.88rem; color: #e1f5fe; margin-top: 6px; }
-.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
-.chip { border: 2px solid #ffd700; border-radius: 999px; padding: 4px 12px; font-weight: 900; color: #ffffff;
-  background: linear-gradient(180deg, rgba(74,20,140,0.95), rgba(0,0,0,0.9));
-  box-shadow: 0 0 12px rgba(255,215,0,0.65), inset 0 1px 2px rgba(255,255,255,0.7); overflow-wrap: anywhere; }
-.event-banner { border-radius: 14px; padding: 16px 14px; margin: 12px 0; text-align: center;
-  font-size: clamp(1.25rem, 5.5vw, 1.6rem); font-weight: 900; overflow-wrap: anywhere;
-  position: relative; overflow: hidden; border: 3px solid #ffd700; }
-.event-s { color: #1a0033;
+    radial-gradient(circle at 13px 13px, var(--pink) 0 4px, #fff 4.6px 5.4px, transparent 6.4px),
+    radial-gradient(circle at calc(100% - 13px) 13px, var(--cyan) 0 4px, #fff 4.6px 5.4px, transparent 6.4px),
+    radial-gradient(circle at 13px calc(100% - 13px), var(--green) 0 4px, #fff 4.6px 5.4px, transparent 6.4px),
+    radial-gradient(circle at calc(100% - 13px) calc(100% - 13px), var(--gold) 0 4px, #fff 4.6px 5.4px, transparent 6.4px),
+    radial-gradient(circle, rgba(255,210,31,0.30) 0 1.6px, transparent 2.4px),
+    repeating-linear-gradient(45deg, rgba(255,210,31,0.08) 0 9px, transparent 9px 22px),
+    linear-gradient(160deg, rgba(42,0,16,0.97), rgba(16,0,8,0.98)) padding-box,
+    linear-gradient(135deg,#fff3b0,var(--gold) 30%,var(--gold2) 55%,var(--gold) 80%,#fff3b0) border-box;
+  background-size:auto,auto,auto,auto,23px 23px,auto,auto,auto;
+  box-shadow:0 0 22px rgba(255,210,31,0.5), inset 0 0 0 2px rgba(255,243,176,0.75),
+    inset 0 0 26px rgba(255,46,136,0.28);
+  min-width:0; overflow-wrap:anywhere; position:relative; }
+.arena-panel { padding:16px; margin:10px 0; }
+.awake-1{box-shadow:0 0 26px rgba(255,157,0,0.85),inset 0 0 0 2px rgba(255,243,176,0.75),inset 0 0 24px rgba(255,157,0,0.3);}
+.awake-2{box-shadow:0 0 32px rgba(255,46,136,0.9),inset 0 0 0 2px rgba(255,243,176,0.75),inset 0 0 26px rgba(255,46,136,0.35);}
+.awake-3{box-shadow:0 0 42px rgba(0,229,255,0.95),0 0 70px rgba(255,210,31,0.5),inset 0 0 0 2px rgba(255,243,176,0.8),inset 0 0 28px rgba(0,229,255,0.35);}
+.team-panel{box-shadow:0 0 30px rgba(46,255,106,0.65),0 0 50px rgba(255,210,31,0.4),inset 0 0 0 2px rgba(255,243,176,0.75),inset 0 0 24px rgba(46,255,106,0.25);}
+.plate { display:inline-block; padding:2px 10px; border-radius:8px;
+  background: repeating-linear-gradient(45deg, rgba(255,210,31,0.10) 0 7px, transparent 7px 14px),
+    rgba(8,0,6,0.86);
+  border-top:1px solid var(--gold); border-bottom:1px solid var(--gold); }
+.panel-title { font-size:1.2rem; font-weight:900; letter-spacing:0.14em; color:#fff;
+  text-shadow:0 2px 0 #5a0030,0 0 12px rgba(255,46,136,0.85); }
+.panel-main { font-size:clamp(1.3rem,5.5vw,1.7rem); font-weight:900; margin:6px 0; color:#ffd21f;
+  text-shadow:1.5px 0 0 #140008,-1.5px 0 0 #140008,0 1.5px 0 #140008,0 -1.5px 0 #140008,
+    0 0 16px rgba(255,210,31,0.8); }
+.panel-note { display:inline-block; font-size:0.88rem; font-weight:700; color:var(--sub);
+  background:rgba(0,0,0,0.72); border-radius:999px; padding:2px 12px; margin-top:6px; }
+.chips { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0; }
+.chip { border:2px solid #fff; border-radius:999px; padding:4px 12px; font-weight:900; color:#fff;
+  background:linear-gradient(180deg,rgba(90,0,48,0.95),rgba(10,0,6,0.92));
+  box-shadow:0 3px 0 rgba(0,0,0,0.65),0 0 12px rgba(255,210,31,0.55); overflow-wrap:anywhere; }
+.chip:nth-child(odd){transform:rotate(-1.2deg);} .chip:nth-child(even){transform:rotate(1.2deg);}
+/* イベント帯 */
+.event-banner { border-radius:14px; padding:16px 14px; margin:10px 0; text-align:center;
+  font-size:clamp(1.25rem,5.5vw,1.6rem); font-weight:900; overflow-wrap:anywhere;
+  position:relative; overflow:hidden; border:3px solid var(--gold); }
+.event-s { color:#1c0008;
   background:
-    radial-gradient(circle at 14px 14px, #ffffff 0 4px, #ffd700 5px 8px, transparent 9px),
-    repeating-conic-gradient(from 0deg at 50% 50%, rgba(255,255,255,0.35) 0deg 8deg, transparent 8deg 16deg),
-    linear-gradient(90deg, #ff2e88, #ffe600, #00ff9d, #00e5ff, #ff2e88);
-  background-size: 44px 28px, 100% 100%, 220% 100%;
-  box-shadow: 0 0 38px rgba(255,230,0,0.95), 0 0 70px rgba(255,46,136,0.7);
-  animation: event-glow 1.6s ease-in-out infinite alternate; }
-.event-a { color: #ffffff;
+    radial-gradient(circle at 14px 14px,#fff 0 4px,var(--gold) 5px 8px,transparent 9px),
+    repeating-conic-gradient(from 0deg at 50% 50%,rgba(255,255,255,0.32) 0deg 8deg,transparent 8deg 16deg),
+    linear-gradient(90deg,#ff2e88,#ff9d00,#ffd21f,#2eff6a,#00e5ff,#ff2e88);
+  background-size:44px 28px,100% 100%,220% 100%;
+  box-shadow:0 0 38px rgba(255,210,31,0.95),0 0 70px rgba(255,46,136,0.7); }
+.event-a { color:#fff;
   background:
-    radial-gradient(circle at 14px 14px, #ffe600 0 4px, #ff6d00 5px 8px, transparent 9px),
-    linear-gradient(rgba(0,0,0,0.38), rgba(0,0,0,0.38)),
-    linear-gradient(90deg, #b71c1c, #ff2e88, #ff6d00);
-  background-size: 44px 28px, 100% 100%, 100% 100%;
-  text-shadow: 0 2px 0 rgba(0,0,0,0.6);
-  box-shadow: 0 0 28px rgba(255,46,136,0.9); }
-@keyframes event-glow { 0% { background-position: 0 0, 0 0, 0% 50%; filter: brightness(1); }
-  100% { background-position: 0 0, 0 0, 100% 50%; filter: brightness(1.18); } }
-.event-badge { display: inline-block; padding: 2px 14px; margin: 2px 4px; border-radius: 999px;
-  background: linear-gradient(180deg, #fff9c4, #ffd700 55%, #ff9100); color: #4a1000;
-  border: 2px solid #ffffff; box-shadow: 0 0 16px rgba(255,215,0,0.95), inset 0 1px 2px #ffffff;
-  text-shadow: none; }
-.emoji-rain { position: fixed; inset: 0; pointer-events: none; z-index: 9999; overflow: hidden; }
-.emoji-rain span { position: absolute; top: -8vh; font-size: 2rem; opacity: 0;
-  animation: rain-fall 1.8s ease-in 1 forwards; }
-@keyframes rain-fall { 0% { transform: translateY(0) rotate(0deg); opacity: 1; }
-  100% { transform: translateY(115vh) rotate(300deg); opacity: 0.9; } }
-.fighter-grid { display: grid; grid-template-columns: 1fr; gap: 16px; margin: 12px 0; }
-@media (min-width: 900px) { .fighter-grid { grid-template-columns: 1fr 1fr; } }
-.fighter { padding: 16px; isolation: isolate; }
+    radial-gradient(circle at 14px 14px,#ffd21f 0 4px,#ff9d00 5px 8px,transparent 9px),
+    linear-gradient(rgba(0,0,0,0.38),rgba(0,0,0,0.38)),
+    linear-gradient(90deg,#8f000c,var(--red),var(--pink),var(--gold2));
+  background-size:44px 28px,100% 100%,100% 100%;
+  text-shadow:0 2px 0 rgba(0,0,0,0.6); box-shadow:0 0 28px rgba(255,46,136,0.9); }
+.event-badge { display:inline-block; padding:2px 14px; margin:2px 4px; border-radius:999px;
+  background:linear-gradient(180deg,#fff9c4,var(--gold) 55%,var(--gold2)); color:#4a1000;
+  border:2px solid #fff; box-shadow:0 0 16px rgba(255,210,31,0.95); transform:rotate(-2deg); }
+.emoji-rain { position:fixed; inset:0; pointer-events:none; z-index:9999; overflow:hidden; }
+.emoji-rain span { position:absolute; top:-8vh; font-size:2rem; opacity:0;
+  animation:rain-fall 1.8s ease-in 1 forwards; }
+@keyframes rain-fall { 0%{transform:translateY(0) rotate(0);opacity:1;}
+  100%{transform:translateY(115vh) rotate(300deg);opacity:0.9;} }
+/* ファイター */
+.fighter-grid { display:grid; grid-template-columns:1fr; gap:26px; margin:26px 0 12px; }
+@media (min-width:900px){ .fighter-grid{grid-template-columns:1fr 1fr;} }
+.fighter { padding:20px 16px 16px; isolation:isolate; }
+.fighter::before { content:""; position:absolute; top:0; left:10px; right:10px; height:6px;
+  border-radius:0 0 8px 8px; background:linear-gradient(180deg,#fff,var(--user-color,#ff2e88) 55%,transparent);
+  box-shadow:0 0 12px var(--user-color,#ff2e88); z-index:2; pointer-events:none; }
+.fx-clip { position:absolute; inset:0; border-radius:inherit; overflow:hidden; z-index:-1; pointer-events:none; }
+.aura-4 .fx { position:absolute; inset:-60%; pointer-events:none;
+  background:conic-gradient(from 0deg,transparent,rgba(46,255,106,0.4),transparent,rgba(255,46,136,0.4),transparent,rgba(255,210,31,0.4),transparent);
+  animation:aura-spin 5s linear 2; }
+@keyframes aura-spin { to { transform:rotate(360deg); } }
+.fighter:nth-child(odd){transform:rotate(-0.7deg);} .fighter:nth-child(even){transform:rotate(0.7deg);}
 .fighter-first { background:
-    linear-gradient(160deg, rgba(58,32,0,0.97), rgba(24,8,0,0.97)) padding-box,
-    linear-gradient(135deg, #ffffff, #ffd700 25%, #ff9100 50%, #ffd700 75%, #fff3b0) border-box;
-  box-shadow: 0 0 40px rgba(255,215,0,0.95), 0 0 80px rgba(255,145,0,0.55), inset 0 0 30px rgba(255,215,0,0.3); }
-.aura-1 { box-shadow: 0 0 20px rgba(255,109,0,0.75), inset 0 0 20px rgba(255,109,0,0.25); }
-.aura-2 { box-shadow: 0 0 28px rgba(255,46,136,0.9), inset 0 0 22px rgba(255,46,136,0.3); }
-.aura-3 { box-shadow: 0 0 36px rgba(0,229,255,0.95), inset 0 0 24px rgba(0,229,255,0.3); }
-.aura-4 { box-shadow: 0 0 44px rgba(0,255,157,0.95), 0 0 80px rgba(255,230,0,0.5); overflow: hidden; }
-.aura-4::before { content: ""; position: absolute; inset: -60%; z-index: -1;
-  background: conic-gradient(from 0deg, transparent, rgba(0,255,157,0.4), transparent, rgba(255,46,136,0.4), transparent, rgba(255,230,0,0.4), transparent);
-  animation: aura-spin 5s linear 2; }
-@keyframes aura-spin { to { transform: rotate(360deg); } }
-.fighter.fighter-first { box-shadow: 0 0 40px rgba(255,215,0,0.95), 0 0 80px rgba(255,145,0,0.55), inset 0 0 30px rgba(255,215,0,0.3); }
-.fighter-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-.medal { font-size: 2rem; filter: drop-shadow(0 0 8px rgba(255,215,0,0.9)); }
-.fighter-name { font-size: 1.5rem; font-weight: 900; min-width: 0; overflow-wrap: anywhere;
-  text-shadow: 0 2px 0 rgba(0,0,0,0.85), 0 0 12px rgba(255,255,255,0.35); }
-.fighter-hours { margin-left: auto; font-size: clamp(1.7rem, 7vw, 2.3rem); font-weight: 900; color: #ffd700;
-  background: linear-gradient(180deg, #fff9c4, #ffe600 40%, #ff9100 75%, #ffd700);
-  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
-  filter: drop-shadow(0 2px 0 #7a2d00) drop-shadow(0 0 12px rgba(255,215,0,0.8)); }
-.fighter-title { font-size: 1.1rem; color: #ffe600; font-weight: 900; margin: 4px 0;
-  text-shadow: 0 1px 0 rgba(0,0,0,0.8), 0 0 10px rgba(255,230,0,0.6); }
-.aura-label { color: #e1f5fe; font-size: 0.92rem; }
-.xp-row { display: flex; align-items: center; gap: 8px; margin: 8px 0; flex-wrap: wrap; }
-.lvup { color: #00ff9d; font-weight: 900; text-shadow: 0 0 10px rgba(0,255,157,0.9); }
-.lv { font-weight: 900; color: #00ff9d; white-space: nowrap; text-shadow: 0 0 10px rgba(0,255,157,0.8); }
-.xp-bar { flex: 1; min-width: 120px; display: flex; height: 18px; border-radius: 999px; overflow: hidden;
-  background: rgba(0,0,0,0.65); border: 1px solid rgba(255,215,0,0.7);
-  box-shadow: inset 0 2px 4px rgba(0,0,0,0.8), 0 0 10px rgba(255,215,0,0.4); }
-.xp-fill { height: 100%;
-  background: linear-gradient(180deg, rgba(255,255,255,0.85), transparent 45%),
-    linear-gradient(90deg, #00e5ff, #00ff9d, #ffe600);
-  box-shadow: 0 0 14px rgba(0,229,255,0.9); }
-.xp-today { background: linear-gradient(180deg, rgba(255,255,255,0.9), transparent 45%),
-    linear-gradient(90deg, #ffe600, #ff6d00, #ff2e88); }
-.team-fill { background: linear-gradient(180deg, rgba(255,255,255,0.85), transparent 45%),
-    linear-gradient(90deg, #00ff9d, #ffe600, #ff9100); }
-.xp-remain { font-size: 0.92rem; font-weight: 800; white-space: nowrap; color: #ffffff; }
-.fighter-sub { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.97rem; color: #ffffff; }
-.next-title.hot { color: #ffe600; font-weight: 900; text-shadow: 0 0 12px rgba(255,230,0,0.9); }
-.rival { color: #ff8a80; font-weight: 900; }
-.streak { font-weight: 900; color: #ffcc80; text-shadow: 0 0 10px rgba(255,109,0,0.85); }
-.period-row { padding: 12px 14px; margin: 10px 0; }
-.period-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
-.period-name { font-size: 1.25rem; font-weight: 900; min-width: 0; overflow-wrap: anywhere; color: #ffffff;
-  text-shadow: 0 2px 0 rgba(0,0,0,0.85); }
-.period-hours { margin-left: auto; font-size: clamp(1.3rem, 5.5vw, 1.7rem); font-weight: 900; color: #ffd700;
-  text-shadow: 0 2px 0 #7a2d00, 0 0 14px rgba(255,215,0,0.85); }
-.dots { display: flex; gap: 6px; margin-top: 8px; }
-.dot { flex: 1; text-align: center; padding: 4px 0; border-radius: 999px; font-size: 0.85rem;
-  border: 1px solid rgba(255,215,0,0.55); color: #b0bec5; background: rgba(0,0,0,0.55); }
-.dot.on { color: #ffffff; font-weight: 900; border-color: #ffd700;
-  background: radial-gradient(circle at 50% 35%, #fff9c4, #ff9100 55%, #bf360c);
-  box-shadow: 0 0 14px rgba(255,145,0,0.95); text-shadow: 0 1px 2px rgba(0,0,0,0.7); }
-.dot.today { border: 2px solid #ffffff; }
-.badge-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
-.badge-chip { border: 2px solid #ffd700; color: #ffe600; border-radius: 999px; padding: 4px 12px;
-  font-weight: 900; background: linear-gradient(180deg, rgba(74,20,140,0.95), rgba(0,0,0,0.9));
-  box-shadow: 0 0 14px rgba(255,215,0,0.7), inset 0 1px 2px rgba(255,255,255,0.7); }
-.heatmap { display: grid; grid-template-rows: repeat(7, 14px); grid-auto-flow: column;
-  grid-auto-columns: 14px; gap: 3px; overflow-x: auto; padding: 6px 0; }
-.heat-cell { width: 14px; height: 14px; border-radius: 3px; background: rgba(255,255,255,0.14); }
-.heat-cell.h1 { background: rgba(255,145,0,0.65); }
-.heat-cell.h2 { background: #ff9100; box-shadow: 0 0 7px rgba(255,145,0,0.85); }
-.heat-cell.h3 { background: linear-gradient(180deg, #fff9c4, #ffd700); box-shadow: 0 0 10px rgba(255,215,0,0.95); }
-.heat-cell.future { background: transparent; }
-.stApp h1, .stApp h2, .stApp h3, [data-testid="stMetricLabel"] { color: #ffffff;
-  text-shadow: 0 2px 0 rgba(74,20,140,0.9), 0 0 14px rgba(255,46,136,0.55); }
-div[data-testid="stMetric"] { border-radius: 14px; padding: 12px; border: 2px solid transparent;
-  background: linear-gradient(160deg, rgba(24,0,48,0.96), rgba(8,0,24,0.97)) padding-box,
-    linear-gradient(135deg, #ffd700, #ff2e88, #00e5ff) border-box;
-  box-shadow: 0 0 20px rgba(255,215,0,0.5); }
-div[data-testid="stMetricValue"] { font-size: clamp(1.8rem, 7vw, 2.4rem); font-weight: 900; color: #ffd700;
-  text-shadow: 0 2px 0 #7a2d00, 0 0 16px rgba(255,215,0,0.85); }
-.stApp button:not(.modebar-btn):not([role="tab"]) { border: 2px solid #ffd700 !important; font-weight: 900 !important;
-  box-shadow: 0 0 14px rgba(255,215,0,0.6); }
-@media (max-width: 600px) { .stApp { background-attachment: scroll; }
-  div[data-testid="stMetric"] { padding: 8px; }
-  div[data-testid="stMetricValue"] { font-size: 1.35rem; } }
-@media (prefers-reduced-motion: reduce) {
-  .arena-title, .aura-4::before, .emoji-rain span, .event-s { animation: none !important; transition: none !important; }
-  .emoji-rain { display: none; }
+    radial-gradient(circle at 13px 13px,var(--pink) 0 4px,#fff 4.6px 5.4px,transparent 6.4px),
+    radial-gradient(circle at calc(100% - 13px) 13px,var(--cyan) 0 4px,#fff 4.6px 5.4px,transparent 6.4px),
+    radial-gradient(circle at 13px calc(100% - 13px),var(--green) 0 4px,#fff 4.6px 5.4px,transparent 6.4px),
+    radial-gradient(circle at calc(100% - 13px) calc(100% - 13px),var(--gold) 0 4px,#fff 4.6px 5.4px,transparent 6.4px),
+    repeating-conic-gradient(from 0deg at 50% -30%,rgba(255,210,31,0.20) 0deg 7deg,transparent 7deg 15deg),
+    radial-gradient(circle,rgba(255,210,31,0.32) 0 1.6px,transparent 2.4px),
+    linear-gradient(160deg,rgba(58,32,0,0.97),rgba(28,10,0,0.98)) padding-box,
+    linear-gradient(135deg,#fff,var(--gold) 25%,var(--gold2) 50%,var(--gold) 75%,#fff3b0) border-box;
+  background-size:auto,auto,auto,auto,auto,23px 23px,auto,auto;
+  box-shadow:0 0 42px rgba(255,210,31,0.95),0 0 84px rgba(255,157,0,0.55),
+    inset 0 0 0 2px rgba(255,255,255,0.85), inset 0 0 30px rgba(255,210,31,0.3); }
+.aura-1{box-shadow:0 0 20px rgba(255,157,0,0.75),inset 0 0 0 2px rgba(255,243,176,0.7),inset 0 0 20px rgba(255,157,0,0.25);}
+.aura-2{box-shadow:0 0 28px rgba(255,46,136,0.9),inset 0 0 0 2px rgba(255,243,176,0.7),inset 0 0 22px rgba(255,46,136,0.3);}
+.aura-3{box-shadow:0 0 36px rgba(0,229,255,0.95),inset 0 0 0 2px rgba(255,243,176,0.7),inset 0 0 24px rgba(0,229,255,0.3);}
+.aura-4{box-shadow:0 0 44px rgba(46,255,106,0.95),0 0 80px rgba(255,210,31,0.5),inset 0 0 0 2px rgba(255,243,176,0.8);}
+.fighter.fighter-first{box-shadow:0 0 42px rgba(255,210,31,0.95),0 0 84px rgba(255,157,0,0.55),inset 0 0 0 2px rgba(255,255,255,0.85),inset 0 0 30px rgba(255,210,31,0.3);}
+.tag-row { position:absolute; top:-14px; left:14px; right:14px; display:flex; flex-wrap:wrap; gap:8px; z-index:3; pointer-events:none; }
+.diag-tag { display:inline-block; padding:2px 12px; font-weight:900; font-size:0.9rem; color:#fff;
+  background:linear-gradient(180deg,#ff5a3c,var(--red)); border:2px solid #fff; border-radius:6px;
+  transform:rotate(-6deg); box-shadow:0 3px 0 rgba(0,0,0,0.65),0 0 12px rgba(230,0,18,0.8);
+  text-shadow:1.5px 0 0 #140008,-1.5px 0 0 #140008,0 1.5px 0 #140008,0 -1.5px 0 #140008; }
+.stamp-tag { display:inline-block; padding:2px 12px; font-weight:900; font-size:0.9rem; color:#4a1000;
+  background:linear-gradient(180deg,#fff9c4,var(--gold) 60%,var(--gold2)); border:2px dashed #7a2d00;
+  border-radius:6px; transform:rotate(4deg); box-shadow:0 3px 0 rgba(0,0,0,0.65),0 0 12px rgba(255,210,31,0.85); }
+.fighter-head { display:flex; padding:4px 10px; border-radius:8px; background:repeating-linear-gradient(45deg,rgba(255,210,31,0.10) 0 7px,transparent 7px 14px),rgba(8,0,6,0.86); border-top:1px solid var(--gold); border-bottom:1px solid var(--gold); align-items:baseline; gap:8px; flex-wrap:wrap; }
+.medal { font-size:2rem; filter:drop-shadow(0 0 8px rgba(255,210,31,0.9)); }
+.fighter-name { font-size:1.5rem; font-weight:900; min-width:0; overflow-wrap:anywhere;
+  text-shadow:1.5px 0 0 #140008,-1.5px 0 0 #140008,0 1.5px 0 #140008,0 -1.5px 0 #140008; }
+.fighter-hours { margin-left:auto; font-size:clamp(1.7rem,7vw,2.3rem); font-weight:900;
+  background:linear-gradient(180deg,#fff9c4,#ffd21f 40%,#ff9d00 75%,var(--gold));
+  -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent;
+  filter:drop-shadow(0 2px 0 #7a2d00) drop-shadow(0 0 12px rgba(255,210,31,0.8)); }
+.fighter-title { font-size:1.1rem; color:#ffd21f; font-weight:900; margin:4px 0; letter-spacing:0.06em;
+  text-shadow:1.5px 0 0 #140008,-1.5px 0 0 #140008,0 1.5px 0 #140008,0 -1.5px 0 #140008; }
+.aura-label { color:var(--sub); font-size:0.92rem; }
+.xp-row { display:flex; align-items:center; gap:8px; margin:8px 0; flex-wrap:wrap; }
+.lvup { color:var(--green); font-weight:900; text-shadow:0 0 10px rgba(46,255,106,0.9); }
+.lv { font-weight:900; color:var(--green); white-space:nowrap; text-shadow:0 0 10px rgba(46,255,106,0.8); }
+.xp-bar { flex:1; min-width:120px; display:flex; height:20px; border-radius:999px; overflow:hidden;
+  background:repeating-linear-gradient(45deg,rgba(255,255,255,0.10) 0 7px,transparent 7px 14px),rgba(0,0,0,0.7);
+  border:2px solid rgba(255,210,31,0.85); box-shadow:inset 0 2px 4px rgba(0,0,0,0.8),0 0 12px rgba(255,210,31,0.5); }
+.xp-fill { height:100%;
+  background:linear-gradient(180deg,rgba(255,255,255,0.85),transparent 45%),
+    repeating-linear-gradient(45deg,rgba(255,255,255,0.28) 0 7px,transparent 7px 14px),
+    linear-gradient(90deg,var(--cyan),var(--green),#ffd21f);
+  box-shadow:0 0 14px rgba(0,229,255,0.9); }
+.xp-today { background:linear-gradient(180deg,rgba(255,255,255,0.9),transparent 45%),
+    repeating-linear-gradient(45deg,rgba(255,255,255,0.3) 0 7px,transparent 7px 14px),
+    linear-gradient(90deg,#ffd21f,#ff9d00,var(--pink)); }
+.team-fill { background:linear-gradient(180deg,rgba(255,255,255,0.85),transparent 45%),
+    repeating-linear-gradient(45deg,rgba(255,255,255,0.28) 0 7px,transparent 7px 14px),
+    linear-gradient(90deg,var(--green),#ffd21f,#ff9d00); }
+.season-fill { background:linear-gradient(180deg,rgba(255,255,255,0.85),transparent 45%),
+    repeating-linear-gradient(45deg,rgba(255,255,255,0.24) 0 7px,transparent 7px 14px),
+    linear-gradient(90deg,#c77a00,var(--gold),#fff3b0); }
+.xp-remain { font-size:0.92rem; font-weight:900; white-space:nowrap; color:#fff; }
+.fighter-sub { display:flex; flex-wrap:wrap; gap:6px 14px; font-size:0.97rem; color:#fff; font-weight:700;
+  text-shadow:1.5px 0 0 #140008,-1.5px 0 0 #140008,0 1.5px 0 #140008,0 -1.5px 0 #140008; }
+.next-title.hot { color:#ffd21f; font-weight:900; }
+.rival { color:#ff8a80; font-weight:900; }
+.streak { font-weight:900; color:#ffcc80; }
+/* シーズン行 */
+.period-row { padding:16px 14px 12px; margin:22px 0 10px; }
+.period-head { display:flex; padding:4px 10px; border-radius:8px; background:repeating-linear-gradient(45deg,rgba(255,210,31,0.10) 0 7px,transparent 7px 14px),rgba(8,0,6,0.86); border-top:1px solid var(--gold); border-bottom:1px solid var(--gold); align-items:baseline; gap:8px; flex-wrap:wrap; margin-bottom:8px; }
+.period-name { font-size:1.25rem; font-weight:900; min-width:0; overflow-wrap:anywhere; color:#fff;
+  text-shadow:1.5px 0 0 #140008,-1.5px 0 0 #140008,0 1.5px 0 #140008,0 -1.5px 0 #140008; }
+.period-hours { margin-left:auto; font-size:clamp(1.3rem,5.5vw,1.7rem); font-weight:900; color:var(--gold);
+  text-shadow:0 2px 0 #7a2d00,0 0 14px rgba(255,210,31,0.85); }
+.dots { display:flex; gap:6px; margin-top:8px; }
+.dot { flex:1; text-align:center; padding:4px 0; border-radius:999px; font-size:0.85rem; font-weight:700;
+  border:1px solid rgba(255,210,31,0.55); color:#d8c8cc; background:rgba(0,0,0,0.6); }
+.dot.on { color:#fff; font-weight:900; border-color:var(--gold);
+  background:radial-gradient(circle at 50% 35%,#fff9c4,#ff9d00 55%,#bf360c);
+  box-shadow:0 0 14px rgba(255,157,0,0.95); text-shadow:0 1px 2px rgba(0,0,0,0.7); }
+.dot.today { border:2px solid #fff; }
+.badge-chips { display:flex; flex-wrap:wrap; gap:10px; margin:10px 0; }
+.badge-chip { border:2px dashed #7a2d00; color:#4a1000; border-radius:6px; padding:4px 12px;
+  font-weight:900; background:linear-gradient(180deg,#fff9c4,var(--gold) 60%,var(--gold2));
+  box-shadow:0 3px 0 rgba(0,0,0,0.65),0 0 14px rgba(255,210,31,0.75); }
+.badge-chip:nth-child(odd){transform:rotate(-2deg);} .badge-chip:nth-child(even){transform:rotate(2deg);}
+.heatmap { display:grid; grid-template-rows:repeat(7,1fr); grid-auto-flow:column;
+  grid-auto-columns:1fr; gap:3px; width:100%; padding:8px; border-radius:12px;
+  background:repeating-linear-gradient(45deg,rgba(255,210,31,0.08) 0 8px,transparent 8px 16px),rgba(8,0,6,0.8);
+  border:2px solid rgba(255,210,31,0.7); }
+.heat-cell { width:100%; aspect-ratio:1; border-radius:3px; background:rgba(255,255,255,0.14); }
+.heat-cell.h1 { background:rgba(255,157,0,0.65); }
+.heat-cell.h2 { background:#ff9d00; box-shadow:0 0 7px rgba(255,157,0,0.85); }
+.heat-cell.h3 { background:linear-gradient(180deg,#fff9c4,var(--gold)); box-shadow:0 0 10px rgba(255,210,31,0.95); }
+.heat-cell.future { background:transparent; }
+/* 見出しプラーク（★★★付き） */
+.stApp h2 { font-weight:900; letter-spacing:0.18em; color:#fff; text-align:center;
+  padding:10px 12px; margin:8px 0; border-radius:14px;
+  background:repeating-linear-gradient(45deg,rgba(255,210,31,0.12) 0 8px,transparent 8px 16px),rgba(10,0,6,0.85);
+  border:3px solid var(--gold); outline:2px solid #fff3b0; outline-offset:-8px;
+  box-shadow:0 0 20px rgba(255,210,31,0.65);
+  text-shadow:0 2px 0 #5a0030,0 0 14px rgba(255,46,136,0.7); }
+.stApp h2::before, .stApp h2::after { content:"★★★"; color:var(--gold); letter-spacing:0.1em;
+  margin:0 10px; text-shadow:0 0 12px rgba(255,210,31,0.95); }
+.stApp h3 { font-weight:900; letter-spacing:0.1em; color:#ffd21f;
+  text-shadow:1.5px 0 0 #140008,-1.5px 0 0 #140008,0 1.5px 0 #140008,0 -1.5px 0 #140008,
+    0 0 12px rgba(255,210,31,0.6); }
+.cheer-plaque { font-size:clamp(1.05rem,4.6vw,1.3rem); font-weight:900; letter-spacing:0.1em;
+  color:#fff; text-align:center; padding:10px 14px; margin:10px 0 18px; border-radius:14px;
+  background:repeating-linear-gradient(45deg,rgba(0,229,255,0.12) 0 8px,transparent 8px 16px),rgba(10,0,6,0.85);
+  border:3px solid var(--pink); outline:2px solid var(--cyan); outline-offset:-8px;
+  box-shadow:0 0 18px rgba(255,46,136,0.7);
+  text-shadow:1.5px 0 0 #140008,-1.5px 0 0 #140008,0 1.5px 0 #140008,0 -1.5px 0 #140008; }
+/* metricプラーク四隅宝石 */
+div[data-testid="stMetric"] { border-radius:14px; padding:12px; border:3px solid transparent;
+  background:
+    radial-gradient(circle at 11px 11px,var(--pink) 0 3.6px,#fff 4.2px 5px,transparent 6px),
+    radial-gradient(circle at calc(100% - 11px) 11px,var(--cyan) 0 3.6px,#fff 4.2px 5px,transparent 6px),
+    radial-gradient(circle at 11px calc(100% - 11px),var(--green) 0 3.6px,#fff 4.2px 5px,transparent 6px),
+    radial-gradient(circle at calc(100% - 11px) calc(100% - 11px),var(--gold) 0 3.6px,#fff 4.2px 5px,transparent 6px),
+    repeating-linear-gradient(45deg,rgba(255,210,31,0.09) 0 8px,transparent 8px 16px),
+    linear-gradient(160deg,rgba(42,0,16,0.97),rgba(16,0,8,0.98)) padding-box,
+    linear-gradient(135deg,#fff3b0,var(--gold),var(--gold2),var(--gold)) border-box;
+  box-shadow:0 0 20px rgba(255,210,31,0.55), inset 0 0 0 2px rgba(255,243,176,0.7); }
+[data-testid="stMetricLabel"], [data-testid="stMetricLabel"] p { color:var(--sub) !important;
+  font-weight:900; letter-spacing:0.1em; }
+div[data-testid="stMetricValue"] { font-size:clamp(1.8rem,7vw,2.4rem); font-weight:900; color:var(--gold);
+  text-shadow:0 2px 0 #7a2d00,0 0 16px rgba(255,210,31,0.85); }
+/* タブ・ツールバー保護（四辺枠/輪shadow/金黄下線なし・暗色ストライプ地＋ピンク下線のみ） */
+[data-baseweb="tab-list"] { background:repeating-linear-gradient(45deg,rgba(255,255,255,0.06) 0 8px,transparent 8px 16px),
+    rgba(10,0,6,0.88) !important;
+  border:none !important; box-shadow:none !important; border-radius:10px; }
+[data-baseweb="tab"] { border:none !important; box-shadow:none !important;
+  background:transparent !important; }
+[data-baseweb="tab"] p { font-weight:900; letter-spacing:0.12em; color:var(--ink); }
+[data-baseweb="tab"][aria-selected="false"] p { color:var(--sub); opacity:0.75; }
+[data-baseweb="tab-highlight"] { background:var(--pink) !important; height:4px !important; }
+[data-baseweb="tab-border"] { background:rgba(255,255,255,0.22) !important; }
+[data-testid="stExpander"] { background:repeating-linear-gradient(45deg,rgba(255,255,255,0.05) 0 8px,transparent 8px 16px),
+    rgba(10,0,6,0.88); border:none; border-radius:12px; }
+[data-testid="stExpander"] summary { background:repeating-linear-gradient(45deg,rgba(255,46,136,0.14) 0 8px,transparent 8px 16px),
+    rgba(20,0,12,0.9); border-radius:10px; }
+[data-testid="stExpander"] summary { font-weight:900; letter-spacing:0.12em; }
+@media (max-width:600px){
+  .stApp{ background-attachment:scroll; }
+  .stApp::before,.stApp::after{ width:10px; }
+  .block-container{ padding:68px 16px 36px !important; }
+  .ticker{ height:30px; } .ticker-item{ font-size:0.9rem; }
+  .band-flame{ height:17px; } .band-gem{ height:20px; }
+  .burst{ width:54px; height:54px; font-size:0.8rem; }
+  div[data-testid="stMetric"]{ padding:8px; }
+  div[data-testid="stMetricValue"]{ font-size:1.6rem; }
+  .stApp h2{ letter-spacing:0.08em; font-size:1.25rem; }
+  .stApp h2::before,.stApp h2::after{ margin:0 4px; }
+}
+@media (max-width:380px){
+  .stApp::before,.stApp::after{ width:8px; background-size:8px 72px,8px 72px,8px 72px,8px 72px,100% 100%; }
+  .ticker{ height:26px; } .burst{ width:46px; height:46px; font-size:0.72rem; }
+  .block-container{ padding:66px 13px 34px !important; }
+}
+@media (prefers-reduced-motion: reduce){
+  .stApp::before,.stApp::after,.st-key-sec-hero::after,.ticker-track,.aura-4 .fx,
+  .st-key-refresh button::after,.emoji-rain span{ animation:none !important; transition:none !important; }
+  .ticker-track{ transform:none; }
+  .ticker-half:last-child{ display:none; }
+  .emoji-rain,.stBalloons{ display:none !important; }
 }
 </style>
 """
@@ -708,15 +1022,33 @@ def main():
 
     st.set_page_config(page_title="🔥 もくもくアリーナ", layout="wide")
     st.markdown(CSS, unsafe_allow_html=True)
-    st.markdown('<div class="gem-strip" aria-hidden="true"></div>', unsafe_allow_html=True)
-    st.markdown('<p class="arena-title">🔥 もくもくアリーナ 🔥</p>', unsafe_allow_html=True)
-    st.markdown(
-        '<p class="arena-sub">CR超集中連撃 ― 朝活で大当たりを狙え！ ―</p>',
-        unsafe_allow_html=True,
-    )
-    st.markdown('<div class="gem-strip" aria-hidden="true"></div>', unsafe_allow_html=True)
-
-    if st.button("更新 🔄 データを再集計する"):
+    with section("hero"):
+        st.markdown('<div class="gem-strip" aria-hidden="true"></div>', unsafe_allow_html=True)
+        st.markdown(
+            '<div class="hero-bursts" aria-hidden="true">'
+            '<span class="burst burst-pink rot-l">超集中!!</span>'
+            '<span class="burst rot-r">連撃!!</span>'
+            '<span class="burst burst-cyan rot-l">朝活!!</span></div>',
+            unsafe_allow_html=True,
+        )
+        st.markdown('<div class="arena-title"><span class="title-line">🔥もくもく</span>'
+                    '<span class="title-line">アリーナ🔥</span></div>',
+                    unsafe_allow_html=True)
+        st.markdown(
+            '<p class="arena-sub">CR超集中連撃 ― 朝活で大当たりを狙え！ ―</p>',
+            unsafe_allow_html=True,
+        )
+        st.markdown(
+            '<div class="chip-row" aria-hidden="true">'
+            '<span class="feat-chip">📅 本日の稼働速報</span>'
+            '<span class="feat-chip">🎰 共同目標BONUS</span>'
+            '<span class="feat-chip">🎰 出陣ファイター</span>'
+            '<span class="feat-chip">⚔️ シーズンバトル</span></div>',
+            unsafe_allow_html=True,
+        )
+        st.markdown('<div class="gem-strip" aria-hidden="true"></div>', unsafe_allow_html=True)
+        refresh = st.button("更新 🔄 データを再集計する", key="refresh", width="stretch")
+    if refresh:
         with get_db_session() as sess:
             asyncio.run(init_history(sess, token, channel_id))
             st.cache_data.clear()
@@ -730,13 +1062,22 @@ def main():
     if not df.empty:
         df = df[df["date"] <= today].reset_index(drop=True)
 
+    labels = build_labels(df, today)
+    early_events = detect_events(df, today) if not df.empty else []
+    ticker_a_cls = "ticker-rainbow" if any(e["grade"] == "S" for e in early_events) else "ticker-red"
+    st.markdown(ticker_html(labels["a"], ticker_a_cls), unsafe_allow_html=True)
     if df.empty:
-        st.markdown(
-            today_panel_html(today, df, [], {}), unsafe_allow_html=True
-        )
-        st.markdown(team_goal_html(0.0), unsafe_allow_html=True)
-        st.markdown("## ⚔️ シーズンバトル【稼働ランキング】")
-        st.markdown(period_rows_html(pd.DataFrame(), {}), unsafe_allow_html=True)
+        with section("today"):
+            st.markdown(today_panel_html(today, df, [], {}), unsafe_allow_html=True)
+        st.markdown(band_html("band-flame"), unsafe_allow_html=True)
+        with section("team"):
+            st.markdown(team_goal_html(0.0), unsafe_allow_html=True)
+        st.markdown(ticker_html(labels["b"], "ticker-gold"), unsafe_allow_html=True)
+        with section("season"):
+            st.markdown("## ⚔️ シーズンバトル【稼働ランキング】")
+            st.markdown(period_rows_html(pd.DataFrame(), {}), unsafe_allow_html=True)
+        st.markdown(ticker_html(labels["c"], "ticker-red"), unsafe_allow_html=True)
+        st.markdown(band_html("band-close"), unsafe_allow_html=True)
         return
 
     balloon_slot = st.empty()
@@ -782,14 +1123,15 @@ def main():
 
     # ---------- 本日の稼働速報 ----------
     today_df = df[df["date"] == today]
-    st.markdown(today_panel_html(today, today_df, order, colors), unsafe_allow_html=True)
+    with section("today"):
+        st.markdown(today_panel_html(today, today_df, order, colors), unsafe_allow_html=True)
 
     # ---------- イベント祝福 ----------
     rain_slot = st.empty()
     banner_slot = st.empty()
-    events = detect_events(df, today)
+    events = early_events
     if events:
-        banner_slot.markdown(events_html(events), unsafe_allow_html=True)
+        banner_slot.markdown(band_html("band-gem") + events_html(events), unsafe_allow_html=True)
         shown = st.session_state.setdefault("shown_event_ids", set())
         new_s = [e for e in events if e["grade"] == "S" and e["id"] not in shown]
         if new_s:
@@ -799,13 +1141,20 @@ def main():
             shown.update(e["id"] for e in new_s)
 
     # ---------- 共同目標 ----------
-    st.markdown(team_goal_html(float(df["duration_hours"].sum())), unsafe_allow_html=True)
+    st.markdown(band_html("band-flame"), unsafe_allow_html=True)
+    with section("team"):
+        st.markdown(team_goal_html(float(df["duration_hours"].sum())), unsafe_allow_html=True)
 
     # ---------- ファイターカード ----------
-    st.markdown("## 🎰 出陣ファイター")
-    st.markdown(fighter_cards_html(ranking, colors), unsafe_allow_html=True)
+    st.markdown(ticker_html(labels["b"], "ticker-gold"), unsafe_allow_html=True)
+    with section("fighter"):
+        st.markdown("## 🎰 出陣ファイター")
+        st.markdown(fighter_cards_html(ranking, colors), unsafe_allow_html=True)
 
     # ---------- 週間・月間 ----------
+    st.markdown(band_html("band-gem"), unsafe_allow_html=True)
+    season_ctx = section("season")
+    season_ctx.__enter__()
     st.markdown("## ⚔️ シーズンバトル【稼働ランキング】")
     week_start = today - timedelta(days=today.weekday())
     month_start = today.replace(day=1)
@@ -819,14 +1168,20 @@ def main():
     with tab_month:
         monthly = period_ranking(df, month_start, today)
         st.markdown(period_rows_html(monthly, colors), unsafe_allow_html=True)
+    season_ctx.__exit__(None, None, None)
 
     # ---------- 全体サマリー ----------
+    st.markdown(ticker_html(labels["c"], "ticker-red"), unsafe_allow_html=True)
+    status_ctx = section("status")
+    status_ctx.__enter__()
+    st.markdown('<div class="hero-bursts" aria-hidden="true"><span class="burst burst-cyan rot-l">全開!!</span>'
+                '<span class="burst rot-r">集計!!</span></div>', unsafe_allow_html=True)
     st.markdown("## ⚡ 全体ステータス")
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("総もくもく時間", f"{fmt_total_h(df['duration_hours'].sum())} 時間")
     c2.metric("総参戦回数", f"{len(df)} 回")
     week_total = df[(df["date"] >= week_start) & (df["date"] <= today)]["duration_hours"].sum()
-    c3.metric("今週のチーム合計", f"{fmt_total_h(week_total)} 時間")
+    c3.metric("今週のチーム合計", labels.get("week_total_label", f"{fmt_total_h(week_total)} 時間"))
     best_day = df.groupby("date")["duration_hours"].sum().max()
     c4.metric("1日の最大合計", f"{fmt_total_h(best_day)} 時間")
 
@@ -838,7 +1193,7 @@ def main():
             "みんなの積み上げで、アリーナが虹色に光る！",
         ]
     )
-    st.markdown(f"### 📣 {cheer}")
+    st.markdown(f'<div class="cheer-plaque">📣 {cheer}</div>', unsafe_allow_html=True)
 
     # 日毎の集計
     daily_stats = df.groupby("date")["duration_hours"].sum().reset_index()
@@ -853,8 +1208,12 @@ def main():
     fig_bar.update_traces(width=86400000 * 3, marker_line_width=0)
     fig_bar.update_layout(bargap=0)
     st.plotly_chart(neon_fig(fig_bar, "#00e5ff"), use_container_width=True)
+    status_ctx.__exit__(None, None, None)
 
     # ---------- ユーザー別 ----------
+    st.markdown(band_html("band-flame"), unsafe_allow_html=True)
+    user_ctx = section("user")
+    user_ctx.__enter__()
     user_list = list(ranking["key"])
     user_tabs = st.tabs([f"👤 {md_escape(u)}" for u in user_list])
     for tab, user_name in zip(user_tabs, user_list):
@@ -974,8 +1333,15 @@ def main():
                         neon_fig(fig_monthly_cnt, "#ffe600"), use_container_width=True
                     )
 
-    with st.expander("稼働タイムライン"):
-        st.dataframe(df)
+    user_ctx.__exit__(None, None, None)
+    st.markdown(band_html("band-gem"), unsafe_allow_html=True)
+    with section("timeline"):
+        st.markdown('<div class="hero-bursts" aria-hidden="true"><span class="burst burst-pink rot-r">記録!!</span></div>',
+                    unsafe_allow_html=True)
+        st.markdown("## 🕐 稼働タイムライン")
+        with st.expander("稼働タイムライン"):
+            st.dataframe(df)
+    st.markdown(band_html("band-close"), unsafe_allow_html=True)
 
 
 if __name__ == "__main__":
