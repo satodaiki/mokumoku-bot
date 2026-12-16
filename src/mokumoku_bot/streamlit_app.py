@@ -97,7 +97,9 @@ def current_streak(dates: set) -> int:
     return streak
 
 
-def neon_fig(fig):
+def neon_fig(fig, bar_color=None):
+    if bar_color:
+        fig.update_traces(marker_color=bar_color)
     fig.update_layout(
         template="plotly_dark",
         paper_bgcolor="rgba(0,0,0,0)",
@@ -288,7 +290,7 @@ if not df.empty:
         title="日毎の稼働時間",
         color_discrete_sequence=["#00e5ff"],
     )
-    st.plotly_chart(neon_fig(fig_bar), use_container_width=True)
+    st.plotly_chart(neon_fig(fig_bar, "#00e5ff"), use_container_width=True)
 
     # ユーザーごとの棒グラフ
     user_list = list(ranking["key"])  # ランキング順
@@ -354,7 +356,7 @@ if not df.empty:
                         color_discrete_sequence=["#ff2e88"],
                     )
                     fig_monthly_sum.update_xaxes(type="category")
-                    st.plotly_chart(neon_fig(fig_monthly_sum), use_container_width=True)
+                    st.plotly_chart(neon_fig(fig_monthly_sum, "#ff2e88"), use_container_width=True)
 
                 with m_tab2:
                     fig_monthly_avg = px.line(
@@ -382,7 +384,7 @@ if not df.empty:
                         color_discrete_sequence=["#ffe600"],
                     )
                     fig_monthly_cnt.update_xaxes(type="category")
-                    st.plotly_chart(neon_fig(fig_monthly_cnt), use_container_width=True)
+                    st.plotly_chart(neon_fig(fig_monthly_cnt, "#ffe600"), use_container_width=True)
 
     # タイムライン
     st.subheader("稼働タイムライン")
