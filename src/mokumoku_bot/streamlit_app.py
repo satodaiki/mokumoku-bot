@@ -1,7 +1,6 @@
 import asyncio
 import math
 import os
-import random
 from html import escape
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -27,9 +26,9 @@ COMEBACK_DAYS = 7  # おかえり判定の空白日数
 SELF_BEST_MIN_DAYS = 14  # 自己ベスト判定に必要な過去参戦日数
 TEAM_STEP_H = 100.0  # 共同目標の小節目
 TEAM_BIG_STEP_H = 500.0  # 共同目標の大目標刻み
-USER_COLORS = ["#ff2e88", "#00ff9d", "#7c4dff", "#ff6d00", "#448aff", "#ff5252"]
+USER_COLORS = ["#91abde", "#86c3a7", "#b5a1d9", "#da9eb5", "#b5c198", "#bbac9e"]
 EPS = 1e-9  # 浮動小数点誤差の許容値
-AURA_NAMES = ["通常", "点火", "燃焼", "覚醒", "超覚醒MAX"]
+AURA_NAMES = ["通常", "点火", "燃焼", "覚醒", "超覚醒"]
 MEDALS = {1: "🥇", 2: "🥈", 3: "🥉"}
 
 
@@ -114,12 +113,11 @@ def fmt_total_h(hours: float) -> str:
 
 
 def fmt_duration(hours: float) -> str:
-    """1h未満は分表示（最低1分）。"""
+    """実績表示。1h未満は切り捨て分表示（最低1分）、以上は切り捨て1桁。"""
     if hours <= 0:
         return "0分"
-    if hours < 1:
-        minutes = max(1, round(hours * 60))
-        return "1時間" if minutes >= 60 else f"{minutes}分"
+    if hours + EPS < 1:
+        return f"{max(1, math.floor((hours + EPS) * 60))}分"
     return f"{fmt_total_h(hours)}時間"
 
 
@@ -205,7 +203,8 @@ def detect_events(df: pd.DataFrame, today: date) -> list:
                 "grade": "A" if repeated else "S",
                 "priority": 0,
                 "name": None,
-                "text": "🌈 全員集合！アリーナ完全覚醒！",
+                "kind": "all",
+                "text": "全員集合",
             }
         )
 
@@ -216,7 +215,7 @@ def detect_events(df: pd.DataFrame, today: date) -> list:
         candidates = []
         if user not in totals_before:
             candidates.append(
-                (6, "A", f"new:{user}:{today.isoformat()}", "🌱 新戦士参戦！")
+                (6, "A", f"new:{user}:{today.isoformat()}", "new", "はじめてのもくもく")
             )
         else:
             total_before = totals_before[user]
@@ -226,7 +225,8 @@ def detect_events(df: pd.DataFrame, today: date) -> list:
                         1,
                         "S",
                         f"title:{user}:{title_for(total_now)}",
-                        f"👑 称号昇格！「{title_for(total_now)}」",
+                        "title",
+                        f"{title_for(total_now)} に昇格",
                     )
                 )
             if ranks_now[user] < ranks_before[user]:
@@ -235,7 +235,8 @@ def detect_events(df: pd.DataFrame, today: date) -> list:
                         2,
                         "S",
                         f"rank:{user}:{ranks_now[user]}:{today.isoformat()}",
-                        f"⚔️ {ranks_now[user]}位に浮上！",
+                        "rank",
+                        f"{ranks_now[user]}位に浮上",
                     )
                 )
             if level_of(total_now) > level_of(total_before):
@@ -244,7 +245,8 @@ def detect_events(df: pd.DataFrame, today: date) -> list:
                         3,
                         "A",
                         f"lv:{user}:{level_of(total_now)}",
-                        f"⚡ LEVEL UP! Lv.{level_of(total_now)}",
+                        "lv",
+                        f"Lv.{level_of(total_now)} 到達",
                     )
                 )
             user_before = before[before["key"] == user]
@@ -260,22 +262,24 @@ def detect_events(df: pd.DataFrame, today: date) -> list:
                             4,
                             "A",
                             f"best:{user}:{today.isoformat()}",
-                            "🏆 1日の自己ベスト更新！NEW RECORD!",
+                            "best",
+                            "1日の自己ベスト更新",
                         )
                     )
             last_date = user_before["date"].max()
             if last_date <= today - timedelta(days=COMEBACK_DAYS + 1):
                 candidates.append(
-                    (5, "A", f"back:{user}:{today.isoformat()}", "🎉 おかえりなさい！")
+                    (5, "A", f"back:{user}:{today.isoformat()}", "back", "おかえり。")
                 )
         if candidates:
-            priority, grade, event_id, text = min(candidates)
+            priority, grade, event_id, kind, text = min(candidates)
             events.append(
                 {
                     "id": event_id,
                     "grade": grade,
                     "priority": priority,
                     "name": user,
+                    "kind": kind,
                     "text": text,
                 }
             )
@@ -301,17 +305,57 @@ def period_ranking(df: pd.DataFrame, start: date, end: date) -> pd.DataFrame:
 def badges_for(total_h, count, streak, distinct_days, days7) -> list:
     badges = []
     if streak >= 7:
-        badges.append("⚡ 連続参戦の化身")
+        badges.append("7日連続")
     if count >= 30:
-        badges.append("🎯 常連ハンター")
+        badges.append("もくもく30回")
     for threshold in (100, 300, 500):
         if total_h + EPS >= threshold:
-            badges.append(f"🏅 累積{threshold}時間")
+            badges.append(f"累計{threshold}時間")
     if distinct_days >= 100:
-        badges.append("📅 参戦100日")
+        badges.append("参戦100日")
     if days7 >= 5:
-        badges.append("🌅 直近7日で5日参戦")
+        badges.append("直近7日で5日参戦")
     return badges
+
+
+def remaining_minutes(hours: float) -> int:
+    """残り時間を表示と同じ切り上げ分（最低1分）で返す。予告判定と共有。"""
+    return max(1, math.ceil((hours - EPS) * 60))
+
+
+def yokoku_stage(remain_min: int) -> str:
+    """予告段階。60分=緑/15分=赤/5分=金（境界含む）。"""
+    if remain_min <= 5:
+        return "gold"
+    if remain_min <= 15:
+        return "red"
+    if remain_min <= 60:
+        return "green"
+    return "normal"
+
+
+def fmt_today_plus(hours: float) -> str:
+    """今日の増分表記。分は切り捨て（最低1分）。"""
+    minutes = max(1, math.floor((hours + EPS) * 60))
+    h, m = divmod(minutes, 60)
+    if h:
+        return f"今日 +{h}時間{m}分" if m else f"今日 +{h}時間"
+    return f"今日 +{m}分"
+
+
+def fmt_floor_duration(hours: float) -> str:
+    """今日の記録用。分は切り捨て（最低1分）、1h未満は分表示。"""
+    minutes = max(1, math.floor((hours + EPS) * 60))
+    h, m = divmod(minutes, 60)
+    if h:
+        return f"{h}時間{m}分" if m else f"{h}時間"
+    return f"{m}分"
+
+
+def short_title(title: str) -> str:
+    """称号の短縮形（予告の統合表示用）。絵文字と冗長部を落とす。"""
+    text = title.split(" ", 1)[-1] if " " in title else title
+    return text.replace("もくもくの神", "神").replace("千時間の覇王", "覇王")
 
 
 def neon_fig(fig, bar_color=None):
@@ -321,7 +365,9 @@ def neon_fig(fig, bar_color=None):
         template="plotly_dark",
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
-        font=dict(color="#ffffff", size=14),
+        font=dict(color="#aabbd2", size=14),
+        xaxis=dict(gridcolor="#263851"),
+        yaxis=dict(gridcolor="#263851"),
     )
     return fig
 
@@ -345,48 +391,72 @@ def today_panel_html(today, today_df, order, colors):
     date_label = f"{today.month}月{today.day}日({weekday})"
     if today_df.empty:
         return (
-            f'<div class="arena-panel awake-0"><div class="panel-title">📅 {date_label} 今日の戦況</div>'
-            f'<div class="panel-main">🌌 今日の記録はこれから ― 最初の1回で点火しよう</div>'
-            f'<div class="panel-note">本日開始・完了済みの記録を表示しています</div></div>'
+            f'<div class="lcd-wrap"><div class="lcd"><div class="lcd-date">{date_label}</div>'
+            f'<div class="lcd-empty">今日の記録はこれから</div>'
+            f'<div class="panel-note">今日始めて、終えた分を集計</div></div></div>'
         )
     per_user = today_df.groupby("key")["duration_hours"].sum().to_dict()
-    chips = "".join(
-        f'<span class="chip" style="border-color:{colors[u]}">{esc(u)} {fmt_duration(per_user[u])}</span>'
+    lamps = "".join(
+        f'<span class="lamp-item"><span class="lamp" style="background:{colors[u]}"></span>'
+        f'<span class="lamp-name">{esc(u)}</span>'
+        f'<span class="lamp-time">{fmt_floor_duration(per_user[u])}</span></span>'
         for u in order
         if u in per_user
     )
     n = len(per_user)
-    stage = 1 if n == 1 else (2 if n == 2 else 3)
-    stage_name = {1: "点火", 2: "燃焼", 3: "覚醒"}[stage]
-    flames = "🔥" * n
     total = today_df["duration_hours"].sum()
     last_end = today_df["end"].max()
+    lamps_cls = "lamps lamps-2col" if n == 4 else "lamps"
+    if total + EPS < 1:
+        total_html = f'<span class="lcd-total">{max(1, math.floor((total + EPS) * 60))}</span><span class="lcd-unit">分</span>'
+    else:
+        total_html = f'<span class="lcd-total">{fmt_total_h(total)}</span><span class="lcd-unit">時間</span>'
     return (
-        f'<div class="arena-panel awake-{stage}"><div class="panel-title">📅 {date_label} 今日の戦況</div>'
-        f'<div class="panel-main">{flames} {n}人が参戦 ― アリーナ{stage_name}！ 合計 {fmt_duration(total)}</div>'
-        f'<div class="chips">{chips}</div>'
-        f'<div class="panel-note">本日開始・完了済みの記録 / 最終終了 {last_end.strftime("%H:%M")}</div></div>'
+        f'<div class="lcd-wrap"><div class="lcd"><div class="lcd-date">{date_label}</div>'
+        f'<div class="lcd-main">今日は{n}人で {total_html}</div>'
+        f'<div class="{lamps_cls}">{lamps}</div>'
+        f'<div class="panel-note">今日始めて、終えた分を集計 / 最後の記録 {last_end.strftime("%H:%M")}</div></div></div>'
     )
 
 
-def events_html(events):
+def events_html(events, animate_id=None, delay=False):
+    """S級はカットイン帯、A級は静止帯。animate_idの1件だけ動かす。"""
     if not events:
         return ""
     banners = []
     for e in events:
-        name_part = f"{esc(e['name'])}さん " if e["name"] else ""
-        cls = "event-s" if e["grade"] == "S" else "event-a"
-        banners.append(f'<div class="event-banner {cls}">{name_part}{esc(e["text"])}</div>')
+        name_part = f"{esc(e['name'])}さん、" if e["name"] else ""
+        if e["grade"] != "S":
+            banners.append(
+                f'<div class="event-a">{name_part}{esc(e["text"])}</div>'
+            )
+            continue
+        animate = e["id"] == animate_id
+        cls = "cutin"
+        if animate and e.get("kind") in ("all", "title"):
+            cls += " cutin-rainbow"
+        if animate:
+            cls += " cutin-anim"
+            if delay:
+                cls += " cutin-delay"
+        if e.get("kind") == "all":
+            headline = (
+                '<span class="moku moku-l">もく</span>'
+                '<span class="moku moku-r">もく</span>'
+            )
+            sub = "全員集合"
+        elif e.get("kind") == "title":
+            headline = esc(e["text"].replace(" に昇格", ""))
+            sub = f"{name_part}称号昇格"
+        else:
+            headline = esc(e["text"])
+            sub = name_part.rstrip("、")
+        banners.append(
+            f'<div class="{cls}"><div class="cutin-bg" aria-hidden="true"></div>'
+            f'<div class="cutin-headline">{headline}</div>'
+            f'<div class="cutin-sub">{sub}</div></div>'
+        )
     return "".join(banners)
-
-
-def rain_html(delay_s: float):
-    emojis = ["🎉", "⭐", "🔥", "💎", "👑", "⚡"]
-    spans = "".join(
-        f'<span style="left:{i * 4 + (i % 3)}%;animation-delay:{delay_s + (i % 8) * 0.09:.2f}s">{emojis[i % len(emojis)]}</span>'
-        for i in range(24)
-    )
-    return f'<div class="emoji-rain" aria-hidden="true">{spans}</div>'
 
 
 def team_goal_html(team_total: float):
@@ -398,10 +468,11 @@ def team_goal_html(team_total: float):
     if big_goal <= next_step:
         big_goal += TEAM_BIG_STEP_H
     return (
-        f'<div class="arena-panel team-panel"><div class="panel-title">🤝 TEAM ENERGY ― みんなの積み上げ</div>'
-        f'<div class="panel-main">累計 {fmt_total_h(team_total)}時間 / 次の節目 {int(next_step)}時間まであと{fmt_remaining(next_step - team_total)}</div>'
-        f'<div class="xp-bar"><div class="xp-fill team-fill" style="width:{progress:.1f}%"></div></div>'
-        f'<div class="panel-note">🏆 大目標 {int(big_goal)}時間まであと{fmt_remaining(big_goal - team_total)}</div></div>'
+        f'<div class="team"><div class="team-head"><span class="team-label">みんなで累計</span>'
+        f'<span class="team-total">{fmt_duration(team_total)}</span></div>'
+        f'<div class="xp-bar team-bar"><div class="xp-fill team-fill" style="width:{progress:.1f}%"></div></div>'
+        f'<div class="panel-note">次の節目 {int(next_step)}時間まであと{fmt_remaining(next_step - team_total)}'
+        f' / 大目標 {int(big_goal)}時間まであと{fmt_remaining(big_goal - team_total)}</div></div>'
     )
 
 
@@ -419,56 +490,82 @@ def fighter_cards_html(ranking, colors):
             base_seg *= scale
             today_seg *= scale
         next_lv_remain = (lv + 1) * LV_H - total
+        remain_min = remaining_minutes(next_lv_remain)
+        stage_y = yokoku_stage(remain_min)
         nt_name, nt_remain = next_title(total)
-        nt_cls = "next-title hot" if nt_remain <= TITLE_EMPHASIS_H + EPS else "next-title"
+        # 次Lvと次称号の到達点が一致したら残量は一度だけ
+        remain_html = f'<span class="remain">{esc(fmt_remaining(next_lv_remain))}</span>'
+        if abs(nt_remain - next_lv_remain) <= EPS:
+            yokoku_html = (
+                f"あと{remain_html}で Lv.{lv + 1}・"
+                f'<span class="title-hot">{esc(short_title(nt_name))}</span>'
+            )
+            next_title_part = ""
+        else:
+            yokoku_html = f"あと{remain_html}で Lv.{lv + 1}"
+            nt_cls = "next-title hot" if nt_remain <= TITLE_EMPHASIS_H + EPS else "next-title"
+            next_title_part = (
+                f'<span class="{nt_cls}">次は{esc(nt_name)}まであと{fmt_remaining(nt_remain)}</span>'
+            )
         rival_part = ""
         above = [t for t in totals if t > total + EPS]
         if above:
             gap = min(above) - total
             if gap <= RIVAL_MAX_GAP + EPS:
-                rival_part = f'<span class="rival">⚔️ 上の順位まであと{fmt_remaining(gap)}</span>'
+                rival_part = f'<span class="rival">上との差 {fmt_remaining(gap)}</span>'
         medal = MEDALS.get(r.rank, f"{r.rank}位")
+        rank_cls = "medal rank-1" if r.rank == 1 else "medal"
         stage = aura_stage(r.days7)
-        border_color = "#ffd700" if r.rank == 1 else colors[r.key]
+        aura_len = [0, 8, 16, 24, 32][stage]
         streak_part = (
             f'<span class="streak">🔥{int(r.streak)}日連続</span>' if r.streak > 0 else ""
         )
-        lvup_part = (
-            '<span class="lvup">🎉 今日LvUP!</span>'
-            if (
-                r.today_h > 0
-                and r.today_max <= LONG_SESSION_H
-                and level_of(total) > level_of(total - r.today_h)
-            )
+        today_part = (
+            f'<span class="today-plus">{fmt_today_plus(r.today_h)}</span>'
+            if r.today_h > 0
             else ""
         )
-        total_label = fmt_duration(total) if total < 1 else f"{fmt_total_h(total)}時間"
+        total_label = fmt_duration(total)
         cards.append(
-            f'<div class="fighter aura-{stage}" style="border-color:{border_color}">'
-            f'<div class="fighter-head"><span class="medal">{medal}</span>'
-            f'<span class="fighter-name" style="color:{colors[r.key]}">{esc(r.key)}</span>'
+            f'<div class="fighter">'
+            f'<div class="fighter-head"><span class="{rank_cls}">{medal}</span>'
+            f'<span class="fighter-name">{esc(r.key)}</span>'
             f'<span class="fighter-hours">{total_label}</span></div>'
-            f'<div class="fighter-title">{esc(r.title)} <span class="aura-label">オーラ:{AURA_NAMES[stage]}</span></div>'
-            f'<div class="xp-row"><span class="lv">Lv.{lv}</span>'
+            f'<div class="fighter-title">{esc(r.title)}'
+            f'<span class="aura-label"><span class="aura-line" style="width:{aura_len}px"></span>{AURA_NAMES[stage]}</span></div>'
+            f'<div class="xp-row"><span class="lv">Lv.{lv}</span>{today_part}</div>'
             f'<div class="xp-bar"><div class="xp-fill" style="width:{min(99.0, base_seg / LV_H * 100):.1f}%"></div>'
-            f'<div class="xp-fill xp-today" style="width:{today_seg / LV_H * 100:.1f}%"></div></div>'
-            f'<span class="xp-remain">次Lvまであと{fmt_remaining(next_lv_remain)}</span></div>'
-            f'<div class="fighter-sub"><span class="{nt_cls}">次は{esc(nt_name)}まであと{fmt_remaining(nt_remain)}</span>'
-            f'{rival_part}{streak_part}{lvup_part}</div></div>'
+            + (
+                f'<div class="xp-fill xp-today{" has-sep" if base_seg > EPS else ""}" style="width:{today_seg / LV_H * 100:.2f}%"></div>'
+                if today_seg > EPS
+                else ""
+            )
+            + (
+                f'<div class="xp-marker marker-{stage_y}" style="left:{min(99.0, (base_seg + today_seg) / LV_H * 100):.1f}%"></div>'
+                if stage_y != "normal"
+                else ""
+            )
+            + "</div>"
+            f'<div class="yokoku yokoku-{stage_y}">{yokoku_html}</div>'
+            f'<div class="fighter-sub">{next_title_part}{streak_part}{rival_part}</div></div>'
         )
     return f'<div class="fighter-grid">{"".join(cards)}</div>'
 
 
-def period_rows_html(period, colors, week_start=None, today=None):
+def period_rows_html(period, colors, week_start=None, today=None, empty_label="今週の記録はこれから"):
     if period.empty:
-        return '<div class="arena-panel awake-0"><div class="panel-main">🎺 号砲待ち ― 全員横一線、最初の1回で首位だ！</div></div>'
+        return f'<div class="period-empty">{esc(empty_label)}</div>'
     max_h = period["total_h"].max()
     max_days = max(len(d) for d in period["days"]) if week_start else 0
     rows = []
     for r in period.itertuples():
         medal = MEDALS.get(r.rank, f"{r.rank}位")
         width = r.total_h / max_h * 100 if max_h > 0 else 0
-        king = " 👑日数王" if week_start and len(r.days) == max_days and max_days >= 2 else ""
+        king = (
+            ' <span class="king-tag">最多日数</span>'
+            if week_start and len(r.days) == max_days and max_days >= 2
+            else ""
+        )
         dots = ""
         if week_start:
             dot_spans = []
@@ -483,7 +580,7 @@ def period_rows_html(period, colors, week_start=None, today=None):
             f'<div class="period-row"><div class="period-head"><span class="medal">{medal}</span>'
             f'<span class="period-name">{esc(r.key)}</span>'
             f'<span class="period-hours">{fmt_duration(r.total_h)}{king}</span></div>'
-            f'<div class="xp-bar"><div class="xp-fill" style="width:{width:.1f}%;background:{colors[r.key]}"></div></div>'
+            f'<div class="xp-bar period-bar"><div class="xp-fill" style="width:{width:.1f}%;background:{colors[r.key]}"></div></div>'
             f'{dots}</div>'
         )
     return "".join(rows)
@@ -500,112 +597,218 @@ def heatmap_html(user_dates_hours: dict, today: date):
             hours = user_dates_hours.get(d, 0)
             if d > today:
                 level = "future"
-            elif hours >= 2:
+            elif hours + EPS >= 2:
                 level = "h3"
-            elif hours >= 1:
+            elif hours + EPS >= 1:
                 level = "h2"
             elif hours > 0:
                 level = "h1"
             else:
                 level = "h0"
-            cells.append(
-                f'<span class="heat-cell {level}" title="{d.isoformat()} {fmt_duration(hours) if hours else "記録なし"}"></span>'
-            )
+            if d > today:
+                cells.append('<span class="heat-cell future" aria-hidden="true"></span>')
+            else:
+                label = f"{d.isoformat()} {fmt_duration(hours) if hours else '記録なし'}"
+                cells.append(
+                    f'<span class="heat-cell {level}" role="img" title="{label}" aria-label="{label}"></span>'
+                )
     return f'<div class="heatmap">{"".join(cells)}</div>'
 
 
 CSS = """
 <style>
-.stApp { background: radial-gradient(circle at 20% 0%, #2a0a4a 0%, #0b0018 55%, #000000 100%); color: #ffffff; }
-.arena-title { font-size: clamp(1.8rem, 8vw, 3.2rem); font-weight: 900; text-align: center;
-  background: linear-gradient(90deg, #ff2e88, #ffe600, #00e5ff, #7c4dff, #ff2e88); background-size: 300% 100%;
-  -webkit-background-clip: text; background-clip: text; color: transparent;
-  animation: shine 4s linear infinite; margin-bottom: 0; overflow-wrap: anywhere; }
-@keyframes shine { 0% { background-position: 0% 50%; } 100% { background-position: 300% 50%; } }
-.arena-sub { text-align: center; font-size: 1.05rem; color: #ffd54f; font-weight: 700; margin-top: 0; }
-.arena-panel { border-radius: 16px; padding: 16px; margin: 12px 0; background: rgba(255,255,255,0.06);
-  border: 2px solid rgba(255,255,255,0.18); min-width: 0; overflow-wrap: anywhere; }
-.awake-1 { border-color: #ff6d00; box-shadow: 0 0 16px rgba(255,109,0,0.55); }
-.awake-2 { border-color: #ff2e88; box-shadow: 0 0 24px rgba(255,46,136,0.65); }
-.awake-3 { border-color: #00e5ff; box-shadow: 0 0 34px rgba(0,229,255,0.8); }
-.team-panel { border-color: #00ff9d; box-shadow: 0 0 20px rgba(0,255,157,0.45); }
-.panel-title { font-size: 1.15rem; font-weight: 900; }
-.panel-main { font-size: 1.25rem; font-weight: 900; color: #ffe600; margin: 6px 0; }
-.panel-note { font-size: 0.85rem; color: #cfd8dc; margin-top: 6px; }
-.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
-.chip { border: 2px solid #fff; border-radius: 999px; padding: 4px 12px; font-weight: 800;
-  background: rgba(0,0,0,0.45); overflow-wrap: anywhere; }
-.event-banner { border-radius: 14px; padding: 14px; margin: 10px 0; text-align: center;
-  font-size: 1.3rem; font-weight: 900; overflow-wrap: anywhere; position: relative; overflow: hidden; }
-.event-s { background: linear-gradient(90deg, #ff2e88, #ffe600, #00e5ff); color: #1a0033;
-  box-shadow: 0 0 30px rgba(255,230,0,0.85); }
-.event-a { background: rgba(0,229,255,0.16); border: 2px solid #00e5ff; color: #ffffff;
-  box-shadow: 0 0 18px rgba(0,229,255,0.55); }
-.emoji-rain { position: fixed; inset: 0; pointer-events: none; z-index: 9999; overflow: hidden; }
-.emoji-rain span { position: absolute; top: -8vh; font-size: 2rem; opacity: 0;
-  animation: rain-fall 1.8s ease-in 1 forwards; }
-@keyframes rain-fall { 0% { transform: translateY(0) rotate(0deg); opacity: 1; }
-  100% { transform: translateY(115vh) rotate(300deg); opacity: 0.9; } }
-.fighter-grid { display: grid; grid-template-columns: 1fr; gap: 14px; margin: 12px 0; }
-@media (min-width: 900px) { .fighter-grid { grid-template-columns: 1fr 1fr; } }
-.fighter { position: relative; border-radius: 16px; padding: 16px; background: rgba(255,255,255,0.06);
-  border: 2px solid #ffffff; min-width: 0; overflow-wrap: anywhere; isolation: isolate; }
-.aura-1 { box-shadow: 0 0 12px rgba(255,109,0,0.6); }
-.aura-2 { box-shadow: 0 0 20px rgba(255,46,136,0.75); }
-.aura-3 { box-shadow: 0 0 28px rgba(0,229,255,0.85); }
-.aura-4 { box-shadow: 0 0 36px rgba(0,255,157,0.95); overflow: hidden; }
-.aura-4::before { content: ""; position: absolute; inset: -60%; z-index: -1;
-  background: conic-gradient(from 0deg, transparent, rgba(0,255,157,0.35), transparent, rgba(255,46,136,0.35), transparent);
-  animation: aura-spin 5s linear 2; }
-@keyframes aura-spin { to { transform: rotate(360deg); } }
+.stApp { background: #0a0e1a; color: #f5f7fc;
+  font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif; }
+.stApp [data-testid="stMarkdownContainer"] .arena-title { font-size: 24px; font-weight: 800; letter-spacing: .04em; color: #ffd45a;
+  margin: 0 0 2px 0; overflow-wrap: anywhere; }
+.arena-title::after { content: ""; display: block; width: 72px; height: 3px; margin-top: 6px;
+  background: linear-gradient(90deg, #89632a, #ffd45a, #89632a); }
+.stApp .stButton button { min-height: 44px; font-weight: 600; background: #121d31;
+  color: #f5f7fc; border: 1px solid #526b89; }
+.stApp .stButton button:hover, .stApp .stButton button:focus-visible {
+  background: #1c304d; border-color: #38bdf8; color: #f5f7fc; }
+.stApp .stButton button [data-testid="stMarkdownContainer"] { color: inherit; }
+header[data-testid="stHeader"] { background: #0a0e1a; }
+header[data-testid="stHeader"], header[data-testid="stHeader"] button,
+header[data-testid="stHeader"] svg { color: #f5f7fc; fill: currentColor; }
+.stApp [data-baseweb="tab"] [data-testid="stMarkdownContainer"] { color: inherit; }
+/* 今日の液晶帯（金ベゼルはここだけ） */
+.lcd-wrap { margin: 12px 0; padding: 1px; background: #89632a;
+  clip-path: polygon(8px 0, calc(100% - 8px) 0, 100% 8px, 100% calc(100% - 8px),
+    calc(100% - 8px) 100%, 8px 100%, 0 calc(100% - 8px), 0 8px); }
+.lcd { position: relative; background: #121d31; padding: 14px 16px; min-width: 0;
+  overflow-wrap: anywhere;
+  clip-path: polygon(7px 0, calc(100% - 7px) 0, 100% 7px, 100% calc(100% - 7px),
+    calc(100% - 7px) 100%, 7px 100%, 0 calc(100% - 7px), 0 7px); }
+.lcd::before { content: ""; position: absolute; top: 0; left: 8px; right: 8px; height: 2px;
+  background: linear-gradient(90deg, #89632a, #ffd45a 35%, #fff3c4 50%, #ffd45a 65%, #89632a); }
+.lcd-date { font-size: 13px; font-weight: 600; color: #aabbd2; }
+.lcd-main { font-size: 17px; font-weight: 600; margin: 4px 0; }
+.lcd-total { font-size: 42px; font-weight: 800; color: #ffd45a;
+  font-variant-numeric: tabular-nums; line-height: 1.1; }
+.lcd-unit { font-size: 18px; font-weight: 600; color: #aabbd2; margin-left: 2px; }
+.lcd-empty { font-size: 20px; font-weight: 700; margin: 6px 0; }
+.lamps { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 8px 0 4px 0; }
+.lamps-2col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+.lamp-item { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; min-width: 0; flex-wrap: wrap; }
+.lamp-name { min-width: 0; overflow-wrap: anywhere; }
+.lamp-time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.lamp { width: 12px; height: 12px; border-radius: 50%; flex: none; position: relative;
+  border: 2px solid rgba(255,255,255,0.35); box-sizing: border-box; }
+.lamp::after { content: ""; position: absolute; top: 1px; left: 1px; width: 4px; height: 4px;
+  border-radius: 50%; background: rgba(255,255,255,0.9); }
+.panel-note { font-size: 13px; color: #aabbd2; margin-top: 6px; }
+/* イベント: S級カットイン / A級静止帯 */
+.cutin { position: relative; overflow: hidden; isolation: isolate; min-height: 108px;
+  margin: 12px 0; padding: 18px 34px; text-align: center; border-radius: 4px;
+  background: #121d31; border-top: 2px solid #ffd45a; border-bottom: 2px solid #ffd45a;
+  overflow-wrap: anywhere; box-shadow: 0 0 18px rgba(255,212,90,0.22); }
+.cutin-bg { position: absolute; inset: -4px 18px; z-index: -1; transform: skewX(-10deg);
+  border-left: 5px solid #89632a; border-right: 5px solid #89632a; pointer-events: none; }
+.cutin-rainbow::before { content: ""; position: absolute; inset: 0;
+  background: linear-gradient(90deg, #ff756c, #ffd45a, #34d399, #38bdf8, #b5a1d9) top / 100% 4px no-repeat,
+    linear-gradient(90deg, #ff756c, #ffd45a, #34d399, #38bdf8, #b5a1d9) bottom / 100% 4px no-repeat;
+  opacity: 0; pointer-events: none;
+  animation: rainbow-line 1400ms ease-out var(--d, 0ms) both; }
+@keyframes rainbow-line { 0% { opacity: 0; } 15% { opacity: 1; } 60% { opacity: 1; } 100% { opacity: 0; } }
+.cutin-headline { font-size: clamp(26px, 8vw, 38px); font-weight: 800; color: #ffd45a;
+  text-shadow: 0 2px 0 #422500; line-height: 1.25; }
+.cutin-sub { font-size: 15px; font-weight: 600; color: #f5f7fc; margin-top: 4px; }
+.moku { display: inline-block; }
+.cutin-anim { --d: 0ms; animation: cutin-band 180ms ease-out backwards; }
+.cutin-delay { --d: 2000ms; }
+.cutin-anim .cutin-headline { animation: cutin-land 140ms ease-out calc(var(--d) + 180ms) backwards; }
+.cutin-anim .cutin-sub { animation: cutin-land 140ms ease-out calc(var(--d) + 180ms) backwards; }
+.cutin-anim .moku-l { animation: moku-l 140ms ease-out calc(var(--d) + 180ms) backwards; }
+.cutin-anim .moku-r { animation: moku-r 140ms ease-out calc(var(--d) + 180ms) backwards; }
+.cutin-anim::after { content: ""; position: absolute; top: 0; bottom: 0; width: 40%; left: 0;
+  background: linear-gradient(105deg, transparent, rgba(255,243,196,0.35), transparent);
+  transform: translateX(-140%); animation: cutin-shine 530ms ease-out calc(var(--d) + 320ms) both;
+  pointer-events: none; }
+@keyframes cutin-band { from { opacity: 0; transform: translateX(-40px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes cutin-land { from { opacity: 0; transform: scale(1.18); } to { opacity: 1; transform: scale(1); } }
+@keyframes moku-l { from { opacity: 0; transform: translateX(-35vw); } to { opacity: 1; transform: translateX(0); } }
+@keyframes moku-r { from { opacity: 0; transform: translateX(35vw); } to { opacity: 1; transform: translateX(0); } }
+@keyframes cutin-shine { from { transform: translateX(-140%); } to { transform: translateX(360%); } }
+.event-a { border-left: 4px solid #38bdf8; background: #121d31; border-radius: 4px;
+  padding: 10px 14px; margin: 10px 0; font-size: 16px; font-weight: 700;
+  overflow-wrap: anywhere; }
+/* 共同目標（囲わない） */
+.team { margin: 14px 0; min-width: 0; }
+.team-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.team-label { font-size: 17px; font-weight: 600; }
+.team-total { font-size: 27px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.team-bar { margin-top: 6px; }
+/* 個人カード */
+.fighter-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin: 12px 0; }
+@media (min-width: 900px) { .fighter-grid { grid-template-columns: minmax(0,1fr) minmax(0,1fr); } }
+.fighter { position: relative; background: #121d31; border: 1px solid #263851;
+  border-radius: 6px; padding: 14px; min-width: 0; overflow-wrap: anywhere; }
+.fighter::before { content: ""; position: absolute; top: 0; left: 0; width: 24px; height: 3px;
+  background: #526b89; transform: skewX(-35deg); }
 .fighter-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-.medal { font-size: 1.7rem; }
-.fighter-name { font-size: 1.45rem; font-weight: 900; min-width: 0; overflow-wrap: anywhere; }
-.fighter-hours { margin-left: auto; font-size: 1.7rem; font-weight: 900; color: #00e5ff; }
-.fighter-title { font-size: 1.05rem; color: #ffe600; font-weight: 800; margin: 4px 0; }
-.aura-label { color: #cfd8dc; font-size: 0.9rem; }
-.xp-row { display: flex; align-items: center; gap: 8px; margin: 8px 0; flex-wrap: wrap; }
-.lvup { color: #00ff9d; font-weight: 900; }
-.lv { font-weight: 900; color: #00ff9d; white-space: nowrap; }
-.xp-bar { flex: 1; min-width: 120px; display: flex; height: 16px; border-radius: 999px; overflow: hidden;
-  background: rgba(255,255,255,0.14); }
-.xp-fill { height: 100%; background: linear-gradient(90deg, #00e5ff, #00ff9d);
-  box-shadow: 0 0 10px rgba(0,229,255,0.8); }
-.xp-today { background: linear-gradient(90deg, #ffe600, #ff6d00); }
-.team-fill { background: linear-gradient(90deg, #00ff9d, #ffe600); }
-.xp-remain { font-size: 0.9rem; font-weight: 700; white-space: nowrap; }
-.fighter-sub { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.95rem; }
-.next-title.hot { color: #ffe600; font-weight: 900; }
-.rival { color: #ff8a80; font-weight: 800; }
-.streak { font-weight: 800; }
-.period-row { border-radius: 14px; padding: 12px 14px; margin: 10px 0;
-  background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.2);
-  min-width: 0; overflow-wrap: anywhere; }
-.period-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
-.period-name { font-size: 1.2rem; font-weight: 900; min-width: 0; overflow-wrap: anywhere; }
-.period-hours { margin-left: auto; font-size: 1.25rem; font-weight: 900; color: #00e5ff; }
+.medal { font-size: 17px; font-weight: 600; }
+.rank-1 { color: #ffd45a; }
+.fighter-name { font-size: 17px; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.fighter-hours { margin-left: auto; font-size: 27px; font-weight: 700;
+  font-variant-numeric: tabular-nums; }
+.fighter-title { font-size: 15px; font-weight: 600; color: #f5f7fc; margin: 2px 0 6px 0;
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.aura-label { color: #aabbd2; font-size: 13px; font-weight: 400;
+  display: inline-flex; align-items: center; gap: 6px; }
+.aura-line { display: inline-block; height: 2px; background: #38bdf8; }
+.xp-row { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.lv { font-size: 21px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.today-plus { font-size: 17px; font-weight: 700; color: #ff963d;
+  font-variant-numeric: tabular-nums; }
+.xp-bar { position: relative; display: flex; height: 12px; border-radius: 2px;
+  overflow: visible; background: #263851; margin: 6px 0; }
+.xp-fill { height: 100%; background: #38bdf8; }
+.xp-today { background: #ff963d; box-sizing: border-box; }
+.xp-today { position: relative; }
+.xp-today.has-sep::before { content: ""; position: absolute; right: 100%; top: 0; bottom: 0;
+  width: 1px; background: #0a0e1a; }
+.team-fill { background: #34d399; }
+.period-bar .xp-fill { background: #38bdf8; }
+.xp-marker { position: absolute; top: -5px; width: 3px; height: 5px; transform: translateX(-50%); }
+.marker-normal { background: transparent; }
+.marker-green { background: #34d399; }
+.marker-red { background: #ff756c; }
+.marker-gold { background: #ffd45a; box-shadow: 0 0 10px rgba(255,212,90,0.45); }
+.yokoku { font-size: 15px; font-weight: 400; color: #aabbd2;
+  font-variant-numeric: tabular-nums; line-height: 1.4; }
+.yokoku-green .remain { color: #34d399; font-weight: 600; }
+.yokoku-red .remain { color: #ff756c; font-weight: 700; }
+.yokoku-red::before { content: ""; display: inline-block; width: 14px; height: 2px;
+  background: #ff756c; vertical-align: middle; margin-right: 6px; }
+.yokoku-gold .remain { color: #ffd45a; }
+.yokoku-gold .remain { font-size: 20px; font-weight: 800;
+  text-shadow: 0 0 10px rgba(255,212,90,0.45); }
+.title-hot { font-weight: 700; }
+.fighter-sub { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px;
+  color: #aabbd2; margin-top: 4px; }
+.next-title.hot { color: #ffd45a; font-weight: 700; }
+.streak { font-weight: 600; color: #f5f7fc; }
+/* 期間ランキング */
+.period-empty { color: #aabbd2; padding: 12px 0; font-weight: 600; }
+.period-row { border-top: 1px solid #263851; padding: 10px 0; min-width: 0;
+  overflow-wrap: anywhere; }
+.period-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.period-name { font-size: 17px; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.period-hours { margin-left: auto; font-size: 17px; font-weight: 700;
+  font-variant-numeric: tabular-nums; }
+.king-tag { font-size: 12px; font-weight: 700; color: #aabbd2;
+  border: 1px solid #526b89; border-radius: 3px; padding: 1px 6px; }
+.period-bar { height: 10px; }
 .dots { display: flex; gap: 6px; margin-top: 8px; }
-.dot { flex: 1; text-align: center; padding: 4px 0; border-radius: 8px; font-size: 0.85rem;
-  border: 1px solid rgba(255,255,255,0.35); color: #90a4ae; }
-.dot.on { background: #bf360c; color: #ffffff; font-weight: 900; box-shadow: 0 0 10px rgba(255,109,0,0.8); }
-.dot.today { border: 2px solid #ffffff; }
+.dot { flex: 1; text-align: center; padding: 4px 0; border-radius: 4px; font-size: 13px;
+  border: 1px solid #263851; color: #aabbd2; min-width: 0; }
+.dot.on { background: rgba(56,189,248,0.22); border-color: #38bdf8; color: #f5f7fc;
+  font-weight: 700; }
+.dot.today { border: 1px solid #f5f7fc; outline: 1px solid #f5f7fc; outline-offset: 2px; }
+/* バッジ・ヒートマップ・指標 */
 .badge-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
-.badge-chip { border: 2px solid #ffe600; color: #ffe600; border-radius: 999px; padding: 4px 12px;
-  font-weight: 800; background: rgba(255,230,0,0.1); box-shadow: 0 0 10px rgba(255,230,0,0.45); }
+.badge-chip { border: 1px solid #263851; color: #aabbd2; border-radius: 4px;
+  padding: 3px 8px; font-size: 13px; font-weight: 600; background: #121d31; }
 .heatmap { display: grid; grid-template-rows: repeat(7, 14px); grid-auto-flow: column;
-  grid-auto-columns: 14px; gap: 3px; overflow-x: auto; padding: 6px 0; }
-.heat-cell { width: 14px; height: 14px; border-radius: 3px; background: rgba(255,255,255,0.12); }
-.heat-cell.h1 { background: rgba(0,229,255,0.45); }
-.heat-cell.h2 { background: rgba(0,229,255,0.8); box-shadow: 0 0 6px rgba(0,229,255,0.7); }
-.heat-cell.h3 { background: #00ff9d; box-shadow: 0 0 8px rgba(0,255,157,0.9); }
+  grid-auto-columns: minmax(0, 1fr); gap: 3px; padding: 6px 0; max-width: 320px; }
+.heat-cell { height: 14px; border-radius: 3px; background: rgba(255,255,255,0.08); }
+.heat-cell.h1 { background: rgba(56,189,248,0.35); }
+.heat-cell.h2 { background: rgba(56,189,248,0.65); }
+.heat-cell.h3 { background: #38bdf8; }
 .heat-cell.future { background: transparent; }
-.stApp h1, .stApp h2, .stApp h3, [data-testid="stMetricLabel"] { color: #ffffff; }
-div[data-testid="stMetric"] { background: rgba(255,255,255,0.06); border: 1px solid rgba(0,229,255,0.45);
-  border-radius: 14px; padding: 12px; box-shadow: 0 0 14px rgba(0,229,255,0.25); }
-div[data-testid="stMetricValue"] { font-size: 2.2rem; font-weight: 900; color: #ffe600; }
+.heat-legend { display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  font-size: 12px; color: #aabbd2; margin-top: 2px; }
+.heat-legend .heat-cell { width: 12px; height: 12px; flex: none; }
+.stApp h1, .stApp h2, .stApp h3, [data-testid="stMetricLabel"] { color: #f5f7fc; }
+.stApp h2 { font-size: 17px; font-weight: 600; margin: 18px 0 8px 0; }
+.stApp h3 { font-size: 16px; font-weight: 600; margin: 14px 0 6px 0; }
+.stApp [data-testid="stMarkdownContainer"], .stApp label { color: #f5f7fc; }
+.stApp [data-testid="stMarkdownContainer"] h2,
+.stApp [data-testid="stMarkdownContainer"] h3 { padding: 0; }
+.stApp [data-testid="stCaptionContainer"] { color: #aabbd2; opacity: 1; }
+.stApp [data-baseweb="tab"] { color: #aabbd2; }
+.stApp [data-baseweb="tab"][aria-selected="true"] { color: #f5f7fc; }
+.stApp [data-testid="stExpander"] { background: #121d31; border: 1px solid #263851;
+  border-radius: 6px; }
+.stApp [data-testid="stExpander"] summary {
+  background: #121d31; color: #f5f7fc; }
+.stApp [data-testid="stExpander"] summary:hover,
+.stApp [data-testid="stExpander"] summary:focus-visible { background: #1c304d; }
+.stApp [data-testid="stExpander"] summary svg { color: #f5f7fc; fill: #f5f7fc; }
+div[data-testid="stMetric"] { background: transparent; border: none; padding: 4px 0; }
+div[data-testid="stMetricValue"] { font-size: 26px; font-weight: 700; color: #f5f7fc;
+  font-variant-numeric: tabular-nums; }
+@media (max-width: 430px) {
+  .lcd { padding: 10px 12px; }
+  .cutin { margin: 6px 0; padding: 12px 36px; }
+  .team { margin: 8px 0; }
+}
 @media (prefers-reduced-motion: reduce) {
-  .arena-title, .aura-4::before, .emoji-rain span { animation: none !important; }
-  .emoji-rain { display: none; }
+  .stApp *, .stApp *::before, .stApp *::after {
+    animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+  .cutin-anim::after, .cutin-rainbow::before { display: none !important; }
+  .stBalloons, [data-testid="stBalloons"] { display: none !important; }
 }
 </style>
 """
@@ -617,15 +820,11 @@ def main():
     channel_id = int(os.environ["DISCORD_CHANNEL_ID"])
     today = datetime.now(ZoneInfo("Asia/Tokyo")).date()
 
-    st.set_page_config(page_title="🔥 もくもくアリーナ", layout="wide")
+    st.set_page_config(page_title="もくもくアリーナ", layout="wide")
     st.markdown(CSS, unsafe_allow_html=True)
-    st.markdown('<p class="arena-title">🔥 もくもくアリーナ 🔥</p>', unsafe_allow_html=True)
-    st.markdown(
-        '<p class="arena-sub">朝活バトルロイヤル ― みんなで光るアリーナ ―</p>',
-        unsafe_allow_html=True,
-    )
+    st.markdown('<p class="arena-title">もくもくアリーナ</p>', unsafe_allow_html=True)
 
-    if st.button("更新 🔄 データを再集計する"):
+    if st.button("記録を更新"):
         with get_db_session() as sess:
             asyncio.run(init_history(sess, token, channel_id))
             st.cache_data.clear()
@@ -644,7 +843,7 @@ def main():
             today_panel_html(today, df, [], {}), unsafe_allow_html=True
         )
         st.markdown(team_goal_html(0.0), unsafe_allow_html=True)
-        st.markdown("## ⚔️ シーズンバトル")
+        st.markdown("## 今週・今月の順位")
         st.markdown(period_rows_html(pd.DataFrame(), {}), unsafe_allow_html=True)
         return
 
@@ -694,28 +893,27 @@ def main():
     st.markdown(today_panel_html(today, today_df, order, colors), unsafe_allow_html=True)
 
     # ---------- イベント祝福 ----------
-    rain_slot = st.empty()
     banner_slot = st.empty()
     events = detect_events(df, today)
     if events:
-        banner_slot.markdown(events_html(events), unsafe_allow_html=True)
         shown = st.session_state.setdefault("shown_event_ids", set())
         new_s = [e for e in events if e["grade"] == "S" and e["id"] not in shown]
-        if new_s:
-            rain_slot.markdown(
-                rain_html(2.0 if balloons_now else 0.0), unsafe_allow_html=True
-            )
-            shown.update(e["id"] for e in new_s)
+        animate_id = new_s[0]["id"] if new_s else None
+        banner_slot.markdown(
+            events_html(events, animate_id=animate_id, delay=balloons_now),
+            unsafe_allow_html=True,
+        )
+        shown.update(e["id"] for e in new_s)
 
     # ---------- 共同目標 ----------
     st.markdown(team_goal_html(float(df["duration_hours"].sum())), unsafe_allow_html=True)
 
     # ---------- ファイターカード ----------
-    st.markdown("## 🏆 ファイターカード")
+    st.markdown("## みんなの記録")
     st.markdown(fighter_cards_html(ranking, colors), unsafe_allow_html=True)
 
     # ---------- 週間・月間 ----------
-    st.markdown("## ⚔️ シーズンバトル")
+    st.markdown("## 今週・今月の順位")
     week_start = today - timedelta(days=today.weekday())
     month_start = today.replace(day=1)
     tab_week, tab_month = st.tabs(["今週", "今月"])
@@ -727,27 +925,16 @@ def main():
         )
     with tab_month:
         monthly = period_ranking(df, month_start, today)
-        st.markdown(period_rows_html(monthly, colors), unsafe_allow_html=True)
+        st.markdown(period_rows_html(monthly, colors, empty_label="今月の記録はこれから"), unsafe_allow_html=True)
 
     # ---------- 全体サマリー ----------
-    st.markdown("## ⚡ 全体ステータス")
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("総もくもく時間", f"{fmt_total_h(df['duration_hours'].sum())} 時間")
-    c2.metric("総参戦回数", f"{len(df)} 回")
+    st.markdown("## 全体の記録")
+    c1, c2, c3 = st.columns(3)
+    c1.metric("総参戦回数", f"{len(df)} 回")
     week_total = df[(df["date"] >= week_start) & (df["date"] <= today)]["duration_hours"].sum()
-    c3.metric("今週のチーム合計", f"{fmt_total_h(week_total)} 時間")
+    c2.metric("今週のチーム合計", fmt_duration(week_total))
     best_day = df.groupby("date")["duration_hours"].sum().max()
-    c4.metric("1日の最大合計", f"{fmt_total_h(best_day)} 時間")
-
-    cheer = random.Random(today.isoformat()).choice(
-        [
-            "今日の1時間が、未来の自分を救う！",
-            "布団の誘惑に勝って、今日も点火！",
-            "積み上げは裏切らない！",
-            "みんなの1時間が、アリーナを光らせる！",
-        ]
-    )
-    st.markdown(f"### 📣 {cheer}")
+    c3.metric("1日の最大合計", fmt_duration(best_day))
 
     # 日毎の集計
     daily_stats = df.groupby("date")["duration_hours"].sum().reset_index()
@@ -765,12 +952,12 @@ def main():
 
     # ---------- ユーザー別 ----------
     user_list = list(ranking["key"])
-    user_tabs = st.tabs([f"👤 {md_escape(u)}" for u in user_list])
+    user_tabs = st.tabs([md_escape(u) for u in user_list])
     for tab, user_name in zip(user_tabs, user_list):
         with tab:
             r = ranking[ranking["key"] == user_name].iloc[0]
             st.markdown(
-                f"<h3>{esc(user_name)} さん ― {esc(r['title'])}</h3>",
+                f"<h3>{esc(user_name)} さん {esc(r['title'].split(' ', 1)[-1])}</h3>",
                 unsafe_allow_html=True,
             )
             user_df = df[df["key"] == user_name].sort_values("start", ascending=False)
@@ -779,10 +966,10 @@ def main():
             count = len(user_df)
 
             col1, col2, col3, col4 = st.columns(4)
-            col1.metric("総稼働時間", fmt_duration(total_h) if total_h < 1 else f"{fmt_total_h(total_h)} 時間")
+            col1.metric("総稼働時間", fmt_duration(total_h))
             col2.metric("平均稼働時間", fmt_duration(avg_h))
             col3.metric("もくもく回数", f"{count} 回")
-            col4.metric("連続参戦", f"🔥 {int(r['streak'])} 日" if r["streak"] > 0 else "―")
+            col4.metric("連続参戦", f"🔥 {int(r['streak'])} 日連続" if r["streak"] > 0 else "-")
 
             badges = badges_for(
                 total_h, count, int(r["streak"]), user_df["date"].nunique(), int(r["days7"])
@@ -802,18 +989,26 @@ def main():
                 & (user_df["date"] <= today - timedelta(days=7))
             ]["duration_hours"].sum()
             compare = (
-                f" 📈 前の7日より +{fmt_duration(last7 - prev7)}"
+                f"（前の7日より +{fmt_duration(last7 - prev7)}）"
                 if last7 > prev7 + EPS
                 else ""
             )
-            st.markdown(f"### 🪞 昨日の自分との対決: 直近7日 {fmt_duration(last7)}{compare}")
+            st.markdown(f"### 直近7日 {fmt_duration(last7)}{compare}")
 
-            st.markdown("### 📅 参戦ヒートマップ（直近12週）")
-            st.caption("左が11週前・右が今週、上から月曜〜日曜。明るいほど長く参戦した日です。")
+            st.markdown("### この12週間")
+            st.caption("左が11週前・上が月曜。明るいほど長く参戦した日です。")
             daily_hours = user_df.groupby("date")["duration_hours"].sum().to_dict()
             st.markdown(heatmap_html(daily_hours, today), unsafe_allow_html=True)
+            st.markdown(
+                '<div class="heat-legend">'
+                '<span class="heat-cell h0"></span>記録なし'
+                '<span class="heat-cell h1"></span>1時間未満'
+                '<span class="heat-cell h2"></span>1〜2時間未満'
+                '<span class="heat-cell h3"></span>2時間以上</div>',
+                unsafe_allow_html=True,
+            )
 
-            st.write("### 📈 月別・日別の稼働推移")
+            st.write("### 推移グラフ")
             view_mode = st.radio(
                 f"表示単位 ({md_escape(user_name)})",
                 ["日別", "月別"],
@@ -848,11 +1043,11 @@ def main():
                         text_auto=True,
                         title=f"{esc(user_name)} さんの月別合計稼働時間",
                         labels={"total_h": "合計時間(h)", "month": "年月"},
-                        color_discrete_sequence=["#ff2e88"],
+                        color_discrete_sequence=["#38bdf8"],
                     )
                     fig_monthly_sum.update_xaxes(type="category")
                     st.plotly_chart(
-                        neon_fig(fig_monthly_sum, "#ff2e88"), use_container_width=True
+                        neon_fig(fig_monthly_sum, "#38bdf8"), use_container_width=True
                     )
                 with m_tab2:
                     fig_monthly_avg = px.line(
@@ -863,7 +1058,7 @@ def main():
                         text=[f"{v:.2f}h" for v in user_monthly["avg_h"]],
                         title=f"{esc(user_name)} さんの月別平均稼働時間",
                         labels={"avg_h": "平均時間(h)", "month": "年月"},
-                        color_discrete_sequence=["#00ff9d"],
+                        color_discrete_sequence=["#34d399"],
                     )
                     fig_monthly_avg.update_traces(textposition="top center")
                     fig_monthly_avg.update_xaxes(type="category")
@@ -876,14 +1071,14 @@ def main():
                         text_auto=True,
                         title=f"{esc(user_name)} さんの月別稼働回数",
                         labels={"count": "回数", "month": "年月"},
-                        color_discrete_sequence=["#ffe600"],
+                        color_discrete_sequence=["#ff963d"],
                     )
                     fig_monthly_cnt.update_xaxes(type="category")
                     st.plotly_chart(
-                        neon_fig(fig_monthly_cnt, "#ffe600"), use_container_width=True
+                        neon_fig(fig_monthly_cnt, "#ff963d"), use_container_width=True
                     )
 
-    with st.expander("稼働タイムライン"):
+    if st.checkbox("稼働タイムラインを表示"):
         st.dataframe(df)
 
 
