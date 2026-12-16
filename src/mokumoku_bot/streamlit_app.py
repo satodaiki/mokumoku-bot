@@ -687,7 +687,7 @@ div[data-testid="stMetric"] { border-radius: 14px; padding: 12px; border: 2px so
   box-shadow: 0 0 20px rgba(255,215,0,0.5); }
 div[data-testid="stMetricValue"] { font-size: clamp(1.8rem, 7vw, 2.4rem); font-weight: 900; color: #ffd700;
   text-shadow: 0 2px 0 #7a2d00, 0 0 16px rgba(255,215,0,0.85); }
-.stApp button { border: 2px solid #ffd700 !important; font-weight: 900 !important;
+.stApp button:not(.modebar-btn) { border: 2px solid #ffd700 !important; font-weight: 900 !important;
   box-shadow: 0 0 14px rgba(255,215,0,0.6); }
 @media (max-width: 600px) { .stApp { background-attachment: scroll; }
   div[data-testid="stMetric"] { padding: 8px; }
@@ -852,7 +852,7 @@ def main():
     )
     fig_bar.update_traces(width=86400000 * 3, marker_line_width=0)
     fig_bar.update_layout(bargap=0)
-    st.plotly_chart(neon_fig(fig_bar, "#00e5ff"), use_container_width=True)
+    st.plotly_chart(neon_fig(fig_bar, "#00e5ff"), use_container_width=True, config={"displayModeBar": False})
 
     # ---------- ユーザー別 ----------
     user_list = list(ranking["key"])
@@ -922,7 +922,7 @@ def main():
                     color_discrete_sequence=["#00e5ff"],
                 )
                 fig_daily.update_traces(mode="lines+markers")
-                st.plotly_chart(neon_fig(fig_daily), use_container_width=True)
+                st.plotly_chart(neon_fig(fig_daily), use_container_width=True, config={"displayModeBar": False})
             else:
                 user_monthly = (
                     user_df.groupby("month")["duration_hours"]
@@ -943,7 +943,7 @@ def main():
                     )
                     fig_monthly_sum.update_xaxes(type="category")
                     st.plotly_chart(
-                        neon_fig(fig_monthly_sum, "#ff2e88"), use_container_width=True
+                        neon_fig(fig_monthly_sum, "#ff2e88"), use_container_width=True, config={"displayModeBar": False}
                     )
                 with m_tab2:
                     fig_monthly_avg = px.line(
@@ -958,7 +958,7 @@ def main():
                     )
                     fig_monthly_avg.update_traces(textposition="top center")
                     fig_monthly_avg.update_xaxes(type="category")
-                    st.plotly_chart(neon_fig(fig_monthly_avg), use_container_width=True)
+                    st.plotly_chart(neon_fig(fig_monthly_avg), use_container_width=True, config={"displayModeBar": False})
                 with m_tab3:
                     fig_monthly_cnt = px.bar(
                         user_monthly,
@@ -971,7 +971,7 @@ def main():
                     )
                     fig_monthly_cnt.update_xaxes(type="category")
                     st.plotly_chart(
-                        neon_fig(fig_monthly_cnt, "#ffe600"), use_container_width=True
+                        neon_fig(fig_monthly_cnt, "#ffe600"), use_container_width=True, config={"displayModeBar": False}
                     )
 
     with st.expander("稼働タイムライン"):
