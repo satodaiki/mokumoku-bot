@@ -1,4 +1,5 @@
 import asyncio
+import math
 import os
 import random
 from html import escape
@@ -17,12 +18,19 @@ from mokumoku_bot.discord_bot import END_CMD, START_CMD
 from mokumoku_bot.model.history import History
 from mokumoku_bot.utils import get_all_histories, init_history
 
-load_dotenv()
-
-TOKEN = os.environ["DISCORD_TOKEN"]
-CHANNEL_ID = int(os.environ["DISCORD_CHANNEL_ID"])
-
-NEON = ["#ff2e88", "#00e5ff", "#ffe600", "#7c4dff", "#00ff9d", "#ff6d00"]
+# ---------- 定数（閾値はここで調整） ----------
+LV_H = 10.0  # 1レベル = 10時間
+RIVAL_MAX_GAP = 100.0  # ライバル差を表示する上限(h)
+TITLE_EMPHASIS_H = 10.0  # 次称号を強調する残り時間(h)
+LONG_SESSION_H = 8.0  # イベント抑制対象のセッション長(h)超
+COMEBACK_DAYS = 7  # おかえり判定の空白日数
+SELF_BEST_MIN_DAYS = 14  # 自己ベスト判定に必要な過去参戦日数
+TEAM_STEP_H = 100.0  # 共同目標の小節目
+TEAM_BIG_STEP_H = 500.0  # 共同目標の大目標刻み
+USER_COLORS = ["#ff2e88", "#00ff9d", "#7c4dff", "#ff6d00", "#448aff", "#ff5252"]
+EPS = 1e-9  # 浮動小数点誤差の許容値
+AURA_NAMES = ["通常", "点火", "燃焼", "覚醒", "超覚醒MAX"]
+MEDALS = {1: "🥇", 2: "🥈", 3: "🥉"}
 
 
 def aggregate_time_intervals(
@@ -66,28 +74,68 @@ def aggregate_time_intervals(
     return intervals
 
 
-def title_for(total_h: float, count: int, streak: int) -> str:
-    """称号判定。ドパガキは称号で回る。"""
+# ---------- 純関数（表示用派生データ） ----------
+def title_for(total_h: float) -> str:
+    """称号判定（累積時間のみ）。500h超は100hごとに★、1000hで覇王。"""
+    total_h += EPS
+    if total_h >= 1000:
+        stars = int((total_h - 1000) // 100)
+        return "🌌 千時間の覇王" + (f" ★{stars}" if stars else "")
     if total_h >= 500:
-        return "👑 もくもくの神"
+        stars = int((total_h - 500) // 100)
+        return "👑 もくもくの神" + (f" ★{stars}" if stars else "")
     if total_h >= 200:
         return "🔥 朝活の鬼"
     if total_h >= 100:
         return "💎 もくもくマスター"
-    if streak >= 7:
-        return "⚡ 連続参戦の化身"
     if total_h >= 50:
         return "🚀 もくもく戦士"
-    if count >= 30:
-        return "🎯 常連ハンター"
     if total_h >= 10:
         return "🌱 もくもく見習い"
     return "🐣 ひよっこ"
 
 
-def current_streak(dates: set) -> int:
+def next_title(total_h: float):
+    """次の称号と残り時間(h)を返す。"""
+    thresholds = [10, 50, 100, 200] + list(range(500, 1000000, 100))
+    for t in thresholds:
+        if total_h + EPS < t:
+            return title_for(float(t)), t - total_h
+    return title_for(total_h), 0.0
+
+
+def level_of(total_h: float) -> int:
+    return int((total_h + EPS) // LV_H)
+
+
+def fmt_total_h(hours: float) -> str:
+    """総時間表示。判定と矛盾しないよう切り捨て1桁。"""
+    return f"{math.floor((hours + EPS) * 10) / 10:.1f}"
+
+
+def fmt_duration(hours: float) -> str:
+    """1h未満は分表示（最低1分）。"""
+    if hours <= 0:
+        return "0分"
+    if hours < 1:
+        minutes = max(1, round(hours * 60))
+        return "1時間" if minutes >= 60 else f"{minutes}分"
+    return f"{fmt_total_h(hours)}時間"
+
+
+def fmt_remaining(hours: float) -> str:
+    """残り時間。切り上げ・最低1分（「あと0分」を出さない）。"""
+    minutes = max(1, math.ceil((hours - EPS) * 60))
+    h, m = divmod(minutes, 60)
+    if h and m:
+        return f"{h}時間{m}分"
+    if h:
+        return f"{h}時間"
+    return f"{m}分"
+
+
+def current_streak(dates: set, today: date) -> int:
     """今日または昨日から遡る連続参加日数"""
-    today = datetime.now(ZoneInfo('Asia/Tokyo')).date()
     start = today if today in dates else today - timedelta(days=1)
     streak = 0
     d = start
@@ -95,6 +143,175 @@ def current_streak(dates: set) -> int:
         streak += 1
         d -= timedelta(days=1)
     return streak
+
+
+def aura_stage(days7: int) -> int:
+    """直近7暦日の参戦日数 -> オーラ段階0-4"""
+    if days7 >= 7:
+        return 4
+    if days7 >= 5:
+        return 3
+    if days7 >= 3:
+        return 2
+    if days7 >= 1:
+        return 1
+    return 0
+
+
+def min_ranks(totals: dict) -> dict:
+    """同点同順位（1,2,2,4）の順位を返す。"""
+    return {
+        k: 1 + sum(1 for v in totals.values() if v > total + EPS)
+        for k, total in totals.items()
+    }
+
+
+def detect_events(df: pd.DataFrame, today: date) -> list:
+    """今日発生した祝福イベントを検知する純関数。
+
+    昨日終了時点の累積（date < today）と現在の累積を比較する。
+    戻り値: [{id, grade(S/A), priority, name(None=全体), text}] 最大3件。
+    """
+    if df.empty:
+        return []
+    before = df[df["date"] < today]
+    today_df = df[df["date"] == today]
+    if today_df.empty:
+        return []
+
+    totals_before = before.groupby("key")["duration_hours"].sum().to_dict()
+    totals_now = df[df["date"] <= today].groupby("key")["duration_hours"].sum().to_dict()
+    ranks_before = min_ranks(totals_before)
+    ranks_now = min_ranks(totals_now)
+    long_users = set(today_df[today_df["duration_hours"] > LONG_SESSION_H]["key"])
+    today_users = set(today_df["key"])
+
+    events = []
+
+    # 全員集合（直近30暦日の参戦者全員が今日参戦、3人以上）
+    members30 = set(df[(df["date"] >= today - timedelta(days=29)) & (df["date"] <= today)]["key"])
+    if len(members30) >= 3 and members30 <= today_users:
+        yesterday = today - timedelta(days=1)
+        members_prev = set(
+            df[(df["date"] >= today - timedelta(days=30)) & (df["date"] <= yesterday)][
+                "key"
+            ]
+        )
+        yesterday_users = set(df[df["date"] == yesterday]["key"])
+        repeated = len(members_prev) >= 3 and members_prev <= yesterday_users
+        events.append(
+            {
+                "id": f"all:{today.isoformat()}",
+                "grade": "A" if repeated else "S",
+                "priority": 0,
+                "name": None,
+                "text": "🌈 全員集合！アリーナ完全覚醒！",
+            }
+        )
+
+    for user in today_users:
+        if user in long_users:
+            continue  # 8h超セッションを含むユーザーの個人イベントは抑制
+        total_now = totals_now[user]
+        candidates = []
+        if user not in totals_before:
+            candidates.append(
+                (6, "A", f"new:{user}:{today.isoformat()}", "🌱 新戦士参戦！")
+            )
+        else:
+            total_before = totals_before[user]
+            if title_for(total_now) != title_for(total_before):
+                candidates.append(
+                    (
+                        1,
+                        "S",
+                        f"title:{user}:{title_for(total_now)}",
+                        f"👑 称号昇格！「{title_for(total_now)}」",
+                    )
+                )
+            if ranks_now[user] < ranks_before[user]:
+                candidates.append(
+                    (
+                        2,
+                        "S",
+                        f"rank:{user}:{ranks_now[user]}:{today.isoformat()}",
+                        f"⚔️ {ranks_now[user]}位に浮上！",
+                    )
+                )
+            if level_of(total_now) > level_of(total_before):
+                candidates.append(
+                    (
+                        3,
+                        "A",
+                        f"lv:{user}:{level_of(total_now)}",
+                        f"⚡ LEVEL UP! Lv.{level_of(total_now)}",
+                    )
+                )
+            user_before = before[before["key"] == user]
+            past_days = user_before["date"].nunique()
+            if past_days >= SELF_BEST_MIN_DAYS:
+                best_before = user_before.groupby("date")["duration_hours"].sum().max()
+                today_total = today_df[today_df["key"] == user][
+                    "duration_hours"
+                ].sum()
+                if today_total > best_before + EPS:
+                    candidates.append(
+                        (
+                            4,
+                            "A",
+                            f"best:{user}:{today.isoformat()}",
+                            "🏆 1日の自己ベスト更新！NEW RECORD!",
+                        )
+                    )
+            last_date = user_before["date"].max()
+            if last_date <= today - timedelta(days=COMEBACK_DAYS + 1):
+                candidates.append(
+                    (5, "A", f"back:{user}:{today.isoformat()}", "🎉 おかえりなさい！")
+                )
+        if candidates:
+            priority, grade, event_id, text = min(candidates)
+            events.append(
+                {
+                    "id": event_id,
+                    "grade": grade,
+                    "priority": priority,
+                    "name": user,
+                    "text": text,
+                }
+            )
+
+    events.sort(key=lambda e: (e["priority"], e["name"] or ""))
+    return events[:3]
+
+
+def period_ranking(df: pd.DataFrame, start: date, end: date) -> pd.DataFrame:
+    """期間内（開始日基準、両端含む）のユーザー別合計と参戦日集合。"""
+    period = df[(df["date"] >= start) & (df["date"] <= end)]
+    if period.empty:
+        return pd.DataFrame(columns=["key", "total_h", "days"])
+    grouped = period.groupby("key").agg(
+        total_h=("duration_hours", "sum"), days=("date", lambda s: set(s))
+    )
+    result = grouped.reset_index().sort_values("total_h", ascending=False)
+    ranks = min_ranks(dict(zip(result["key"], result["total_h"])))
+    result["rank"] = [ranks[k] for k in result["key"]]
+    return result.reset_index(drop=True)
+
+
+def badges_for(total_h, count, streak, distinct_days, days7) -> list:
+    badges = []
+    if streak >= 7:
+        badges.append("⚡ 連続参戦の化身")
+    if count >= 30:
+        badges.append("🎯 常連ハンター")
+    for threshold in (100, 300, 500):
+        if total_h + EPS >= threshold:
+            badges.append(f"🏅 累積{threshold}時間")
+    if distinct_days >= 100:
+        badges.append("📅 参戦100日")
+    if days7 >= 5:
+        badges.append("🌅 直近7日で5日参戦")
+    return badges
 
 
 def neon_fig(fig, bar_color=None):
@@ -109,95 +326,340 @@ def neon_fig(fig, bar_color=None):
     return fig
 
 
-# Streamlitアプリ
-st.set_page_config(page_title="🔥 もくもくアリーナ", layout="wide")
+def esc(value) -> str:
+    """HTMLエスケープ＋改行除去（改行なし1ブロック保証）。"""
+    return escape(str(value)).replace("\n", " ").replace("\r", " ")
 
-st.markdown(
-    """
-    <style>
-    .stApp {
-        background: radial-gradient(circle at 20% 0%, #2a0a4a 0%, #0b0018 55%, #000000 100%);
-        color: #ffffff;
-    }
-    .arena-title {
-        font-size: 3.2rem;
-        font-weight: 900;
-        text-align: center;
-        background: linear-gradient(90deg, #ff2e88, #ffe600, #00e5ff, #7c4dff, #ff2e88);
-        background-size: 300% 100%;
-        -webkit-background-clip: text;
-        background-clip: text;
-        color: transparent;
-        animation: shine 4s linear infinite;
-        text-shadow: none;
-        margin-bottom: 0;
-    }
-    @keyframes shine {
-        0% { background-position: 0% 50%; }
-        100% { background-position: 300% 50%; }
-    }
-    .arena-sub {
-        text-align: center;
-        font-size: 1.1rem;
-        color: #ffd54f;
-        font-weight: 700;
-        margin-top: 0;
-    }
-    .podium {
-        border-radius: 16px;
-        padding: 18px 10px;
-        text-align: center;
-        background: rgba(255,255,255,0.06);
-        border: 2px solid rgba(255,255,255,0.15);
-    }
-    .podium-1 {
-        border-color: #ffd700;
-        box-shadow: 0 0 28px rgba(255,215,0,0.75);
-        transform: scale(1.05);
-    }
-    .podium-2 { border-color: #c0c0c0; box-shadow: 0 0 18px rgba(192,192,192,0.5); }
-    .podium-3 { border-color: #cd7f32; box-shadow: 0 0 18px rgba(205,127,50,0.5); }
-    .podium .medal { font-size: 2.6rem; }
-    .podium .name { font-size: 1.5rem; font-weight: 900; }
-    .podium .hours { font-size: 2rem; font-weight: 900; color: #00e5ff; }
-    .podium .badge { font-size: 1rem; color: #ffe600; font-weight: 700; }
-    div[data-testid="stMetric"] {
-        background: rgba(255,255,255,0.06);
-        border: 1px solid rgba(0,229,255,0.45);
-        border-radius: 14px;
-        padding: 12px;
-        box-shadow: 0 0 14px rgba(0,229,255,0.25);
-    }
-    div[data-testid="stMetricValue"] { font-size: 2.4rem; font-weight: 900; color: #ffe600; }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
 
-st.markdown('<p class="arena-title">🔥 もくもくアリーナ 🔥</p>', unsafe_allow_html=True)
-st.markdown(
-    '<p class="arena-sub">朝活バトルロイヤル ― 今日も積み上げた者だけが光る ―</p>',
-    unsafe_allow_html=True,
-)
+def md_escape(value) -> str:
+    """Streamlitラベル（Markdown解釈）用のエスケープ。"""
+    text = str(value).replace("\n", " ").replace("\r", " ")
+    for ch in "\\`*_{}[]()#+-.!|<>~":
+        text = text.replace(ch, "\\" + ch)
+    return text
 
-if st.button("更新 🔄 データを再集計する"):
+
+# ---------- HTMLビルダー（改行なし1ブロック、名前はescape済みのみ埋め込む） ----------
+def today_panel_html(today, today_df, order, colors):
+    weekday = "月火水木金土日"[today.weekday()]
+    date_label = f"{today.month}月{today.day}日({weekday})"
+    if today_df.empty:
+        return (
+            f'<div class="arena-panel awake-0"><div class="panel-title">📅 {date_label} 今日の戦況</div>'
+            f'<div class="panel-main">🌌 今日の記録はこれから ― 最初の1回で点火しよう</div>'
+            f'<div class="panel-note">本日開始・完了済みの記録を表示しています</div></div>'
+        )
+    per_user = today_df.groupby("key")["duration_hours"].sum().to_dict()
+    chips = "".join(
+        f'<span class="chip" style="border-color:{colors[u]}">{esc(u)} {fmt_duration(per_user[u])}</span>'
+        for u in order
+        if u in per_user
+    )
+    n = len(per_user)
+    stage = 1 if n == 1 else (2 if n == 2 else 3)
+    stage_name = {1: "点火", 2: "燃焼", 3: "覚醒"}[stage]
+    flames = "🔥" * n
+    total = today_df["duration_hours"].sum()
+    last_end = today_df["end"].max()
+    return (
+        f'<div class="arena-panel awake-{stage}"><div class="panel-title">📅 {date_label} 今日の戦況</div>'
+        f'<div class="panel-main">{flames} {n}人が参戦 ― アリーナ{stage_name}！ 合計 {fmt_duration(total)}</div>'
+        f'<div class="chips">{chips}</div>'
+        f'<div class="panel-note">本日開始・完了済みの記録 / 最終終了 {last_end.strftime("%H:%M")}</div></div>'
+    )
+
+
+def events_html(events):
+    if not events:
+        return ""
+    banners = []
+    for e in events:
+        name_part = f"{esc(e['name'])}さん " if e["name"] else ""
+        cls = "event-s" if e["grade"] == "S" else "event-a"
+        banners.append(f'<div class="event-banner {cls}">{name_part}{esc(e["text"])}</div>')
+    return "".join(banners)
+
+
+def rain_html(delay_s: float):
+    emojis = ["🎉", "⭐", "🔥", "💎", "👑", "⚡"]
+    spans = "".join(
+        f'<span style="left:{i * 4 + (i % 3)}%;animation-delay:{delay_s + (i % 8) * 0.09:.2f}s">{emojis[i % len(emojis)]}</span>'
+        for i in range(24)
+    )
+    return f'<div class="emoji-rain" aria-hidden="true">{spans}</div>'
+
+
+def team_goal_html(team_total: float):
+    adjusted = team_total + EPS
+    next_step = (math.floor(adjusted / TEAM_STEP_H) + 1) * TEAM_STEP_H
+    prev_step = next_step - TEAM_STEP_H
+    progress = min(99.0, (adjusted - prev_step) / TEAM_STEP_H * 100)
+    big_goal = (math.floor(adjusted / TEAM_BIG_STEP_H) + 1) * TEAM_BIG_STEP_H
+    if big_goal <= next_step:
+        big_goal += TEAM_BIG_STEP_H
+    return (
+        f'<div class="arena-panel team-panel"><div class="panel-title">🤝 TEAM ENERGY ― みんなの積み上げ</div>'
+        f'<div class="panel-main">累計 {fmt_total_h(team_total)}時間 / 次の節目 {int(next_step)}時間まであと{fmt_remaining(next_step - team_total)}</div>'
+        f'<div class="xp-bar"><div class="xp-fill team-fill" style="width:{progress:.1f}%"></div></div>'
+        f'<div class="panel-note">🏆 大目標 {int(big_goal)}時間まであと{fmt_remaining(big_goal - team_total)}</div></div>'
+    )
+
+
+def fighter_cards_html(ranking, colors):
+    cards = []
+    totals = list(ranking["total_h"])
+    for i, r in enumerate(ranking.itertuples()):
+        total = r.total_h
+        lv = level_of(total)
+        progress = (total + EPS) % LV_H
+        today_seg = min(r.today_h, progress)
+        base_seg = progress - today_seg
+        if progress > 0:
+            scale = min(1.0, (LV_H * 0.99) / progress) if progress >= LV_H * 0.99 else 1.0
+            base_seg *= scale
+            today_seg *= scale
+        next_lv_remain = (lv + 1) * LV_H - total
+        nt_name, nt_remain = next_title(total)
+        nt_cls = "next-title hot" if nt_remain <= TITLE_EMPHASIS_H + EPS else "next-title"
+        rival_part = ""
+        above = [t for t in totals if t > total + EPS]
+        if above:
+            gap = min(above) - total
+            if gap <= RIVAL_MAX_GAP + EPS:
+                rival_part = f'<span class="rival">⚔️ 上の順位まであと{fmt_remaining(gap)}</span>'
+        medal = MEDALS.get(r.rank, f"{r.rank}位")
+        stage = aura_stage(r.days7)
+        border_color = "#ffd700" if r.rank == 1 else colors[r.key]
+        streak_part = (
+            f'<span class="streak">🔥{int(r.streak)}日連続</span>' if r.streak > 0 else ""
+        )
+        lvup_part = (
+            '<span class="lvup">🎉 今日LvUP!</span>'
+            if (
+                r.today_h > 0
+                and r.today_max <= LONG_SESSION_H
+                and level_of(total) > level_of(total - r.today_h)
+            )
+            else ""
+        )
+        total_label = fmt_duration(total) if total < 1 else f"{fmt_total_h(total)}時間"
+        cards.append(
+            f'<div class="fighter aura-{stage}" style="border-color:{border_color}">'
+            f'<div class="fighter-head"><span class="medal">{medal}</span>'
+            f'<span class="fighter-name" style="color:{colors[r.key]}">{esc(r.key)}</span>'
+            f'<span class="fighter-hours">{total_label}</span></div>'
+            f'<div class="fighter-title">{esc(r.title)} <span class="aura-label">オーラ:{AURA_NAMES[stage]}</span></div>'
+            f'<div class="xp-row"><span class="lv">Lv.{lv}</span>'
+            f'<div class="xp-bar"><div class="xp-fill" style="width:{min(99.0, base_seg / LV_H * 100):.1f}%"></div>'
+            f'<div class="xp-fill xp-today" style="width:{today_seg / LV_H * 100:.1f}%"></div></div>'
+            f'<span class="xp-remain">次Lvまであと{fmt_remaining(next_lv_remain)}</span></div>'
+            f'<div class="fighter-sub"><span class="{nt_cls}">次は{esc(nt_name)}まであと{fmt_remaining(nt_remain)}</span>'
+            f'{rival_part}{streak_part}{lvup_part}</div></div>'
+        )
+    return f'<div class="fighter-grid">{"".join(cards)}</div>'
+
+
+def period_rows_html(period, colors, week_start=None, today=None):
+    if period.empty:
+        return '<div class="arena-panel awake-0"><div class="panel-main">🎺 号砲待ち ― 全員横一線、最初の1回で首位だ！</div></div>'
+    max_h = period["total_h"].max()
+    max_days = max(len(d) for d in period["days"]) if week_start else 0
+    rows = []
+    for r in period.itertuples():
+        medal = MEDALS.get(r.rank, f"{r.rank}位")
+        width = r.total_h / max_h * 100 if max_h > 0 else 0
+        king = " 👑日数王" if week_start and len(r.days) == max_days and max_days >= 2 else ""
+        dots = ""
+        if week_start:
+            dot_spans = []
+            for offset in range(7):
+                d = week_start + timedelta(days=offset)
+                cls = "dot on" if d in r.days else "dot"
+                if d == today:
+                    cls += " today"
+                dot_spans.append(f'<span class="{cls}">{"月火水木金土日"[offset]}</span>')
+            dots = f'<div class="dots">{"".join(dot_spans)}</div>'
+        rows.append(
+            f'<div class="period-row"><div class="period-head"><span class="medal">{medal}</span>'
+            f'<span class="period-name">{esc(r.key)}</span>'
+            f'<span class="period-hours">{fmt_duration(r.total_h)}{king}</span></div>'
+            f'<div class="xp-bar"><div class="xp-fill" style="width:{width:.1f}%;background:{colors[r.key]}"></div></div>'
+            f'{dots}</div>'
+        )
+    return "".join(rows)
+
+
+def heatmap_html(user_dates_hours: dict, today: date):
+    """直近12週の参戦ヒートマップ（月曜始まり）。"""
+    this_monday = today - timedelta(days=today.weekday())
+    start = this_monday - timedelta(weeks=11)
+    cells = []
+    for week in range(12):
+        for dow in range(7):
+            d = start + timedelta(weeks=week, days=dow)
+            hours = user_dates_hours.get(d, 0)
+            if d > today:
+                level = "future"
+            elif hours >= 2:
+                level = "h3"
+            elif hours >= 1:
+                level = "h2"
+            elif hours > 0:
+                level = "h1"
+            else:
+                level = "h0"
+            cells.append(
+                f'<span class="heat-cell {level}" title="{d.isoformat()} {fmt_duration(hours) if hours else "記録なし"}"></span>'
+            )
+    return f'<div class="heatmap">{"".join(cells)}</div>'
+
+
+CSS = """
+<style>
+.stApp { background: radial-gradient(circle at 20% 0%, #2a0a4a 0%, #0b0018 55%, #000000 100%); color: #ffffff; }
+.arena-title { font-size: clamp(1.8rem, 8vw, 3.2rem); font-weight: 900; text-align: center;
+  background: linear-gradient(90deg, #ff2e88, #ffe600, #00e5ff, #7c4dff, #ff2e88); background-size: 300% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: shine 4s linear infinite; margin-bottom: 0; overflow-wrap: anywhere; }
+@keyframes shine { 0% { background-position: 0% 50%; } 100% { background-position: 300% 50%; } }
+.arena-sub { text-align: center; font-size: 1.05rem; color: #ffd54f; font-weight: 700; margin-top: 0; }
+.arena-panel { border-radius: 16px; padding: 16px; margin: 12px 0; background: rgba(255,255,255,0.06);
+  border: 2px solid rgba(255,255,255,0.18); min-width: 0; overflow-wrap: anywhere; }
+.awake-1 { border-color: #ff6d00; box-shadow: 0 0 16px rgba(255,109,0,0.55); }
+.awake-2 { border-color: #ff2e88; box-shadow: 0 0 24px rgba(255,46,136,0.65); }
+.awake-3 { border-color: #00e5ff; box-shadow: 0 0 34px rgba(0,229,255,0.8); }
+.team-panel { border-color: #00ff9d; box-shadow: 0 0 20px rgba(0,255,157,0.45); }
+.panel-title { font-size: 1.15rem; font-weight: 900; }
+.panel-main { font-size: 1.25rem; font-weight: 900; color: #ffe600; margin: 6px 0; }
+.panel-note { font-size: 0.85rem; color: #cfd8dc; margin-top: 6px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.chip { border: 2px solid #fff; border-radius: 999px; padding: 4px 12px; font-weight: 800;
+  background: rgba(0,0,0,0.45); overflow-wrap: anywhere; }
+.event-banner { border-radius: 14px; padding: 14px; margin: 10px 0; text-align: center;
+  font-size: 1.3rem; font-weight: 900; overflow-wrap: anywhere; position: relative; overflow: hidden; }
+.event-s { background: linear-gradient(90deg, #ff2e88, #ffe600, #00e5ff); color: #1a0033;
+  box-shadow: 0 0 30px rgba(255,230,0,0.85); }
+.event-a { background: rgba(0,229,255,0.16); border: 2px solid #00e5ff; color: #ffffff;
+  box-shadow: 0 0 18px rgba(0,229,255,0.55); }
+.emoji-rain { position: fixed; inset: 0; pointer-events: none; z-index: 9999; overflow: hidden; }
+.emoji-rain span { position: absolute; top: -8vh; font-size: 2rem; opacity: 0;
+  animation: rain-fall 1.8s ease-in 1 forwards; }
+@keyframes rain-fall { 0% { transform: translateY(0) rotate(0deg); opacity: 1; }
+  100% { transform: translateY(115vh) rotate(300deg); opacity: 0.9; } }
+.fighter-grid { display: grid; grid-template-columns: 1fr; gap: 14px; margin: 12px 0; }
+@media (min-width: 900px) { .fighter-grid { grid-template-columns: 1fr 1fr; } }
+.fighter { position: relative; border-radius: 16px; padding: 16px; background: rgba(255,255,255,0.06);
+  border: 2px solid #ffffff; min-width: 0; overflow-wrap: anywhere; isolation: isolate; }
+.aura-1 { box-shadow: 0 0 12px rgba(255,109,0,0.6); }
+.aura-2 { box-shadow: 0 0 20px rgba(255,46,136,0.75); }
+.aura-3 { box-shadow: 0 0 28px rgba(0,229,255,0.85); }
+.aura-4 { box-shadow: 0 0 36px rgba(0,255,157,0.95); overflow: hidden; }
+.aura-4::before { content: ""; position: absolute; inset: -60%; z-index: -1;
+  background: conic-gradient(from 0deg, transparent, rgba(0,255,157,0.35), transparent, rgba(255,46,136,0.35), transparent);
+  animation: aura-spin 5s linear 2; }
+@keyframes aura-spin { to { transform: rotate(360deg); } }
+.fighter-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.medal { font-size: 1.7rem; }
+.fighter-name { font-size: 1.45rem; font-weight: 900; min-width: 0; overflow-wrap: anywhere; }
+.fighter-hours { margin-left: auto; font-size: 1.7rem; font-weight: 900; color: #00e5ff; }
+.fighter-title { font-size: 1.05rem; color: #ffe600; font-weight: 800; margin: 4px 0; }
+.aura-label { color: #cfd8dc; font-size: 0.9rem; }
+.xp-row { display: flex; align-items: center; gap: 8px; margin: 8px 0; flex-wrap: wrap; }
+.lvup { color: #00ff9d; font-weight: 900; }
+.lv { font-weight: 900; color: #00ff9d; white-space: nowrap; }
+.xp-bar { flex: 1; min-width: 120px; display: flex; height: 16px; border-radius: 999px; overflow: hidden;
+  background: rgba(255,255,255,0.14); }
+.xp-fill { height: 100%; background: linear-gradient(90deg, #00e5ff, #00ff9d);
+  box-shadow: 0 0 10px rgba(0,229,255,0.8); }
+.xp-today { background: linear-gradient(90deg, #ffe600, #ff6d00); }
+.team-fill { background: linear-gradient(90deg, #00ff9d, #ffe600); }
+.xp-remain { font-size: 0.9rem; font-weight: 700; white-space: nowrap; }
+.fighter-sub { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.95rem; }
+.next-title.hot { color: #ffe600; font-weight: 900; }
+.rival { color: #ff8a80; font-weight: 800; }
+.streak { font-weight: 800; }
+.period-row { border-radius: 14px; padding: 12px 14px; margin: 10px 0;
+  background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.2);
+  min-width: 0; overflow-wrap: anywhere; }
+.period-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.period-name { font-size: 1.2rem; font-weight: 900; min-width: 0; overflow-wrap: anywhere; }
+.period-hours { margin-left: auto; font-size: 1.25rem; font-weight: 900; color: #00e5ff; }
+.dots { display: flex; gap: 6px; margin-top: 8px; }
+.dot { flex: 1; text-align: center; padding: 4px 0; border-radius: 8px; font-size: 0.85rem;
+  border: 1px solid rgba(255,255,255,0.35); color: #90a4ae; }
+.dot.on { background: #bf360c; color: #ffffff; font-weight: 900; box-shadow: 0 0 10px rgba(255,109,0,0.8); }
+.dot.today { border: 2px solid #ffffff; }
+.badge-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.badge-chip { border: 2px solid #ffe600; color: #ffe600; border-radius: 999px; padding: 4px 12px;
+  font-weight: 800; background: rgba(255,230,0,0.1); box-shadow: 0 0 10px rgba(255,230,0,0.45); }
+.heatmap { display: grid; grid-template-rows: repeat(7, 14px); grid-auto-flow: column;
+  grid-auto-columns: 14px; gap: 3px; overflow-x: auto; padding: 6px 0; }
+.heat-cell { width: 14px; height: 14px; border-radius: 3px; background: rgba(255,255,255,0.12); }
+.heat-cell.h1 { background: rgba(0,229,255,0.45); }
+.heat-cell.h2 { background: rgba(0,229,255,0.8); box-shadow: 0 0 6px rgba(0,229,255,0.7); }
+.heat-cell.h3 { background: #00ff9d; box-shadow: 0 0 8px rgba(0,255,157,0.9); }
+.heat-cell.future { background: transparent; }
+.stApp h1, .stApp h2, .stApp h3, [data-testid="stMetricLabel"] { color: #ffffff; }
+div[data-testid="stMetric"] { background: rgba(255,255,255,0.06); border: 1px solid rgba(0,229,255,0.45);
+  border-radius: 14px; padding: 12px; box-shadow: 0 0 14px rgba(0,229,255,0.25); }
+div[data-testid="stMetricValue"] { font-size: 2.2rem; font-weight: 900; color: #ffe600; }
+@media (prefers-reduced-motion: reduce) {
+  .arena-title, .aura-4::before, .emoji-rain span { animation: none !important; }
+  .emoji-rain { display: none; }
+}
+</style>
+"""
+
+
+def main():
+    load_dotenv()
+    token = os.environ["DISCORD_TOKEN"]
+    channel_id = int(os.environ["DISCORD_CHANNEL_ID"])
+    today = datetime.now(ZoneInfo("Asia/Tokyo")).date()
+
+    st.set_page_config(page_title="🔥 もくもくアリーナ", layout="wide")
+    st.markdown(CSS, unsafe_allow_html=True)
+    st.markdown('<p class="arena-title">🔥 もくもくアリーナ 🔥</p>', unsafe_allow_html=True)
+    st.markdown(
+        '<p class="arena-sub">朝活バトルロイヤル ― みんなで光るアリーナ ―</p>',
+        unsafe_allow_html=True,
+    )
+
+    if st.button("更新 🔄 データを再集計する"):
+        with get_db_session() as sess:
+            asyncio.run(init_history(sess, token, channel_id))
+            st.cache_data.clear()
+            st.rerun()
+
     with get_db_session() as sess:
-        asyncio.run(init_history(sess, TOKEN, CHANNEL_ID))
-        st.cache_data.clear()  # キャッシュを削除
-        st.rerun()  # スクリプトを再実行（画面更新）
+        data = get_all_histories(sess)
 
-with get_db_session() as sess:
-    data = get_all_histories(sess)
+    intervals = aggregate_time_intervals(data)
+    df = pd.DataFrame(intervals)
+    if not df.empty:
+        df = df[df["date"] <= today].reset_index(drop=True)
 
-intervals = aggregate_time_intervals(data)
-df = pd.DataFrame(intervals)
+    if df.empty:
+        st.markdown(
+            today_panel_html(today, df, [], {}), unsafe_allow_html=True
+        )
+        st.markdown(team_goal_html(0.0), unsafe_allow_html=True)
+        st.markdown("## ⚔️ シーズンバトル")
+        st.markdown(period_rows_html(pd.DataFrame(), {}), unsafe_allow_html=True)
+        return
 
-# データが存在する場合のみ表示
-if not df.empty:
-    # 開幕紙吹雪（セッション初回のみ）
-    if not st.session_state.get('celebrated'):
-        st.balloons()
-        st.session_state['celebrated'] = True
+    balloon_slot = st.empty()
+    balloons_now = False
+    if not st.session_state.get("celebrated"):
+        with balloon_slot:
+            st.balloons()
+        st.session_state["celebrated"] = True
+        balloons_now = True
+
+    # ユーザー固定色（初参戦順）
+    first_seen = df.groupby("key")["start"].min().sort_values()
+    order = list(first_seen.index)
+    colors = {u: USER_COLORS[i % len(USER_COLORS)] for i, u in enumerate(order)}
 
     # ---------- ランキング ----------
     ranking = (
@@ -211,70 +673,78 @@ if not df.empty:
         .sort_values("total_h", ascending=False)
         .reset_index(drop=True)
     )
+    ranks = min_ranks(dict(zip(ranking["key"], ranking["total_h"])))
+    ranking["rank"] = [ranks[k] for k in ranking["key"]]
+    today_per_user = df[df["date"] == today].groupby("key")["duration_hours"].sum()
+    ranking["today_h"] = [float(today_per_user.get(u, 0.0)) for u in ranking["key"]]
+    today_max = df[df["date"] == today].groupby("key")["duration_hours"].max()
+    ranking["today_max"] = [float(today_max.get(u, 0.0)) for u in ranking["key"]]
     ranking["streak"] = [
-        current_streak(set(df[df["key"] == u]["date"])) for u in ranking["key"]
+        current_streak(set(df[df["key"] == u]["date"]), today) for u in ranking["key"]
     ]
-    ranking["title"] = [
-        title_for(r.total_h, r.count, r.streak) for r in ranking.itertuples()
+    week_ago = today - timedelta(days=6)
+    ranking["days7"] = [
+        df[(df["key"] == u) & (df["date"] >= week_ago) & (df["date"] <= today)]["date"].nunique()
+        for u in ranking["key"]
     ]
+    ranking["title"] = [title_for(t) for t in ranking["total_h"]]
 
-    st.markdown("## 🏆 総稼働時間ランキング")
-    medals = ["🥇", "🥈", "🥉"]
-    top = ranking.head(3)
-    cols = st.columns(max(len(top), 1))
-    # 表彰台は 2位・1位・3位 の順に並べる
-    order = [1, 0, 2] if len(top) >= 3 else list(range(len(top)))
-    for col, idx in zip(cols, order):
-        if idx >= len(top):
-            continue
-        r = top.iloc[idx]
-        with col:
-            st.markdown(
-                f"""
-                <div class="podium podium-{idx + 1}">
-                    <div class="medal">{medals[idx]}</div>
-                    <div class="name">{escape(str(r['key']))}</div>
-                    <div class="hours">{r['total_h']:.1f} 時間</div>
-                    <div class="badge">{r['title']}</div>
-                    <div>{int(r['count'])} 回参戦 / 🔥{int(r['streak'])}日連続</div>
-                </div>
-                """,
-                unsafe_allow_html=True,
+    # ---------- 今日の戦況 ----------
+    today_df = df[df["date"] == today]
+    st.markdown(today_panel_html(today, today_df, order, colors), unsafe_allow_html=True)
+
+    # ---------- イベント祝福 ----------
+    rain_slot = st.empty()
+    banner_slot = st.empty()
+    events = detect_events(df, today)
+    if events:
+        banner_slot.markdown(events_html(events), unsafe_allow_html=True)
+        shown = st.session_state.setdefault("shown_event_ids", set())
+        new_s = [e for e in events if e["grade"] == "S" and e["id"] not in shown]
+        if new_s:
+            rain_slot.markdown(
+                rain_html(2.0 if balloons_now else 0.0), unsafe_allow_html=True
             )
+            shown.update(e["id"] for e in new_s)
 
-    if len(ranking) > 3:
-        st.markdown("### 4位以下 ― ここから這い上がれ")
-        rest = ranking.iloc[3:].copy()
-        rest.index = range(4, 4 + len(rest))
-        st.dataframe(
-            rest.rename(
-                columns={
-                    "key": "名前",
-                    "total_h": "総稼働時間(h)",
-                    "count": "回数",
-                    "streak": "連続日数",
-                    "title": "称号",
-                    "last_date": "最終参戦日",
-                }
-            ),
-            use_container_width=True,
+    # ---------- 共同目標 ----------
+    st.markdown(team_goal_html(float(df["duration_hours"].sum())), unsafe_allow_html=True)
+
+    # ---------- ファイターカード ----------
+    st.markdown("## 🏆 ファイターカード")
+    st.markdown(fighter_cards_html(ranking, colors), unsafe_allow_html=True)
+
+    # ---------- 週間・月間 ----------
+    st.markdown("## ⚔️ シーズンバトル")
+    week_start = today - timedelta(days=today.weekday())
+    month_start = today.replace(day=1)
+    tab_week, tab_month = st.tabs(["今週", "今月"])
+    with tab_week:
+        weekly = period_ranking(df, week_start, today)
+        st.markdown(
+            period_rows_html(weekly, colors, week_start=week_start, today=today),
+            unsafe_allow_html=True,
         )
+    with tab_month:
+        monthly = period_ranking(df, month_start, today)
+        st.markdown(period_rows_html(monthly, colors), unsafe_allow_html=True)
 
     # ---------- 全体サマリー ----------
     st.markdown("## ⚡ 全体ステータス")
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("総もくもく時間", f"{df['duration_hours'].sum():.1f} 時間")
+    c1.metric("総もくもく時間", f"{fmt_total_h(df['duration_hours'].sum())} 時間")
     c2.metric("総参戦回数", f"{len(df)} 回")
-    c3.metric("戦士の人数", f"{df['key'].nunique()} 人")
+    week_total = df[(df["date"] >= week_start) & (df["date"] <= today)]["duration_hours"].sum()
+    c3.metric("今週のチーム合計", f"{fmt_total_h(week_total)} 時間")
     best_day = df.groupby("date")["duration_hours"].sum().max()
-    c4.metric("1日の最大合計", f"{best_day:.1f} 時間")
+    c4.metric("1日の最大合計", f"{fmt_total_h(best_day)} 時間")
 
-    cheer = random.Random(datetime.now(ZoneInfo('Asia/Tokyo')).date().isoformat()).choice(
+    cheer = random.Random(today.isoformat()).choice(
         [
             "今日の1時間が、未来の自分を救う！",
-            "布団の誘惑に勝った者だけがここにいる！",
+            "布団の誘惑に勝って、今日も点火！",
             "積み上げは裏切らない！",
-            "ランキングは嘘をつかない！",
+            "みんなの1時間が、アリーナを光らせる！",
         ]
     )
     st.markdown(f"### 📣 {cheer}")
@@ -282,7 +752,6 @@ if not df.empty:
     # 日毎の集計
     daily_stats = df.groupby("date")["duration_hours"].sum().reset_index()
     daily_stats.columns = ["日付", "稼働時間"]
-
     fig_bar = px.bar(
         daily_stats,
         x="日付",
@@ -294,48 +763,74 @@ if not df.empty:
     fig_bar.update_layout(bargap=0)
     st.plotly_chart(neon_fig(fig_bar, "#00e5ff"), use_container_width=True)
 
-    # ユーザーごとの棒グラフ
-    user_list = list(ranking["key"])  # ランキング順
-    user_tabs = st.tabs([f"👤 {u}" for u in user_list])
+    # ---------- ユーザー別 ----------
+    user_list = list(ranking["key"])
+    user_tabs = st.tabs([f"👤 {md_escape(u)}" for u in user_list])
     for tab, user_name in zip(user_tabs, user_list):
         with tab:
             r = ranking[ranking["key"] == user_name].iloc[0]
-            st.subheader(f"{user_name} さん ― {r['title']}")
-
-            user_df = df.sort_values("start", ascending=False)[df["key"] == user_name]
-
-            col1, col2, col3, col4 = st.columns(4)
+            st.markdown(
+                f"<h3>{esc(user_name)} さん ― {esc(r['title'])}</h3>",
+                unsafe_allow_html=True,
+            )
+            user_df = df[df["key"] == user_name].sort_values("start", ascending=False)
             total_h = user_df["duration_hours"].sum()
             avg_h = user_df["duration_hours"].mean()
             count = len(user_df)
 
-            col1.metric("総稼働時間", f"{total_h:.1f} 時間")
-            col2.metric("平均稼働時間", f"{avg_h:.1f} 時間")
+            col1, col2, col3, col4 = st.columns(4)
+            col1.metric("総稼働時間", fmt_duration(total_h) if total_h < 1 else f"{fmt_total_h(total_h)} 時間")
+            col2.metric("平均稼働時間", fmt_duration(avg_h))
             col3.metric("もくもく回数", f"{count} 回")
-            col4.metric("連続参戦", f"🔥 {int(r['streak'])} 日")
+            col4.metric("連続参戦", f"🔥 {int(r['streak'])} 日" if r["streak"] > 0 else "―")
+
+            badges = badges_for(
+                total_h, count, int(r["streak"]), user_df["date"].nunique(), int(r["days7"])
+            )
+            if badges:
+                chips = "".join(
+                    f'<span class="badge-chip">{esc(b)}</span>' for b in badges
+                )
+                st.markdown(f'<div class="badge-chips">{chips}</div>', unsafe_allow_html=True)
+
+            last7 = user_df[
+                (user_df["date"] >= today - timedelta(days=6))
+                & (user_df["date"] <= today)
+            ]["duration_hours"].sum()
+            prev7 = user_df[
+                (user_df["date"] >= today - timedelta(days=13))
+                & (user_df["date"] <= today - timedelta(days=7))
+            ]["duration_hours"].sum()
+            compare = (
+                f" 📈 前の7日より +{fmt_duration(last7 - prev7)}"
+                if last7 > prev7 + EPS
+                else ""
+            )
+            st.markdown(f"### 🪞 昨日の自分との対決: 直近7日 {fmt_duration(last7)}{compare}")
+
+            st.markdown("### 📅 参戦ヒートマップ（直近12週）")
+            st.caption("左が11週前・右が今週、上から月曜〜日曜。明るいほど長く参戦した日です。")
+            daily_hours = user_df.groupby("date")["duration_hours"].sum().to_dict()
+            st.markdown(heatmap_html(daily_hours, today), unsafe_allow_html=True)
 
             st.write("### 📈 月別・日別の稼働推移")
-
             view_mode = st.radio(
-                f"表示単位 ({user_name})",
+                f"表示単位 ({md_escape(user_name)})",
                 ["日別", "月別"],
                 horizontal=True,
                 key=f"radio_{user_name}",
             )
-
             if view_mode == "日別":
-                user_daily = (
-                    user_df.groupby("date")["duration_hours"].sum().reset_index()
-                )
+                user_daily = user_df.groupby("date")["duration_hours"].sum().reset_index()
                 fig_daily = px.area(
                     user_daily,
                     x="date",
                     y="duration_hours",
-                    title=f"{user_name} さんの稼働推移",
+                    title=f"{esc(user_name)} さんの稼働推移",
                     labels={"duration_hours": "時間(h)", "date": "日付"},
                     color_discrete_sequence=["#00e5ff"],
                 )
-                fig_daily.update_traces(mode='lines+markers')
+                fig_daily.update_traces(mode="lines+markers")
                 st.plotly_chart(neon_fig(fig_daily), use_container_width=True)
             else:
                 user_monthly = (
@@ -344,22 +839,21 @@ if not df.empty:
                     .reset_index()
                 )
                 user_monthly.columns = ["month", "total_h", "avg_h", "count"]
-
                 m_tab1, m_tab2, m_tab3 = st.tabs(["合計時間", "平均時間", "回数"])
-
                 with m_tab1:
                     fig_monthly_sum = px.bar(
                         user_monthly,
                         x="month",
                         y="total_h",
                         text_auto=True,
-                        title=f"{user_name} さんの月別合計稼働時間",
+                        title=f"{esc(user_name)} さんの月別合計稼働時間",
                         labels={"total_h": "合計時間(h)", "month": "年月"},
                         color_discrete_sequence=["#ff2e88"],
                     )
                     fig_monthly_sum.update_xaxes(type="category")
-                    st.plotly_chart(neon_fig(fig_monthly_sum, "#ff2e88"), use_container_width=True)
-
+                    st.plotly_chart(
+                        neon_fig(fig_monthly_sum, "#ff2e88"), use_container_width=True
+                    )
                 with m_tab2:
                     fig_monthly_avg = px.line(
                         user_monthly,
@@ -367,29 +861,31 @@ if not df.empty:
                         y="avg_h",
                         markers=True,
                         text=[f"{v:.2f}h" for v in user_monthly["avg_h"]],
-                        title=f"{user_name} さんの月別平均稼働時間",
+                        title=f"{esc(user_name)} さんの月別平均稼働時間",
                         labels={"avg_h": "平均時間(h)", "month": "年月"},
                         color_discrete_sequence=["#00ff9d"],
                     )
                     fig_monthly_avg.update_traces(textposition="top center")
                     fig_monthly_avg.update_xaxes(type="category")
                     st.plotly_chart(neon_fig(fig_monthly_avg), use_container_width=True)
-
                 with m_tab3:
                     fig_monthly_cnt = px.bar(
                         user_monthly,
                         x="month",
                         y="count",
                         text_auto=True,
-                        title=f"{user_name} さんの月別稼働回数",
+                        title=f"{esc(user_name)} さんの月別稼働回数",
                         labels={"count": "回数", "month": "年月"},
                         color_discrete_sequence=["#ffe600"],
                     )
                     fig_monthly_cnt.update_xaxes(type="category")
-                    st.plotly_chart(neon_fig(fig_monthly_cnt, "#ffe600"), use_container_width=True)
+                    st.plotly_chart(
+                        neon_fig(fig_monthly_cnt, "#ffe600"), use_container_width=True
+                    )
 
-    # タイムライン
-    st.subheader("稼働タイムライン")
-    st.dataframe(df)
-else:
-    st.write("データが存在しません")
+    with st.expander("稼働タイムライン"):
+        st.dataframe(df)
+
+
+if __name__ == "__main__":
+    main()
