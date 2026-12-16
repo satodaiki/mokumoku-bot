@@ -290,6 +290,8 @@ if not df.empty:
         title="日毎の稼働時間",
         color_discrete_sequence=["#00e5ff"],
     )
+    fig_bar.update_traces(width=86400000 * 3, marker_line_width=0)
+    fig_bar.update_layout(bargap=0)
     st.plotly_chart(neon_fig(fig_bar, "#00e5ff"), use_container_width=True)
 
     # ユーザーごとの棒グラフ
