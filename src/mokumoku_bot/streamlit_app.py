@@ -687,7 +687,7 @@ div[data-testid="stMetric"] { border-radius: 14px; padding: 12px; border: 2px so
   box-shadow: 0 0 20px rgba(255,215,0,0.5); }
 div[data-testid="stMetricValue"] { font-size: clamp(1.8rem, 7vw, 2.4rem); font-weight: 900; color: #ffd700;
   text-shadow: 0 2px 0 #7a2d00, 0 0 16px rgba(255,215,0,0.85); }
-.stApp button:not(.modebar-btn) { border: 2px solid #ffd700 !important; font-weight: 900 !important;
+.stApp button:not(.modebar-btn):not([role="tab"]) { border: 2px solid #ffd700 !important; font-weight: 900 !important;
   box-shadow: 0 0 14px rgba(255,215,0,0.6); }
 @media (max-width: 600px) { .stApp { background-attachment: scroll; }
   div[data-testid="stMetric"] { padding: 8px; }
