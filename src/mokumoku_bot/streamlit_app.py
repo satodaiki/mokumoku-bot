@@ -286,8 +286,7 @@ if not df.empty:
         x="日付",
         y="稼働時間",
         title="日毎の稼働時間",
-        color="稼働時間",
-        color_continuous_scale=["#7c4dff", "#ff2e88", "#ffe600"],
+        color_discrete_sequence=["#00e5ff"],
     )
     st.plotly_chart(neon_fig(fig_bar), use_container_width=True)
 
@@ -352,8 +351,7 @@ if not df.empty:
                         text_auto=True,
                         title=f"{user_name} さんの月別合計稼働時間",
                         labels={"total_h": "合計時間(h)", "month": "年月"},
-                        color="total_h",
-                        color_continuous_scale=["#7c4dff", "#ff2e88", "#ffe600"],
+                        color_discrete_sequence=["#ff2e88"],
                     )
                     fig_monthly_sum.update_xaxes(type="category")
                     st.plotly_chart(neon_fig(fig_monthly_sum), use_container_width=True)
@@ -381,8 +379,7 @@ if not df.empty:
                         text_auto=True,
                         title=f"{user_name} さんの月別稼働回数",
                         labels={"count": "回数", "month": "年月"},
-                        color="count",
-                        color_continuous_scale=["#00e5ff", "#7c4dff", "#ff2e88"],
+                        color_discrete_sequence=["#ffe600"],
                     )
                     fig_monthly_cnt.update_xaxes(type="category")
                     st.plotly_chart(neon_fig(fig_monthly_cnt), use_container_width=True)
