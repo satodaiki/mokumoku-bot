@@ -852,7 +852,7 @@ def main():
     )
     fig_bar.update_traces(width=86400000 * 3, marker_line_width=0)
     fig_bar.update_layout(bargap=0)
-    st.plotly_chart(neon_fig(fig_bar, "#00e5ff"), use_container_width=True, config={"displayModeBar": False})
+    st.plotly_chart(neon_fig(fig_bar, "#00e5ff"), use_container_width=True)
 
     # ---------- ユーザー別 ----------
     user_list = list(ranking["key"])
@@ -922,7 +922,7 @@ def main():
                     color_discrete_sequence=["#00e5ff"],
                 )
                 fig_daily.update_traces(mode="lines+markers")
-                st.plotly_chart(neon_fig(fig_daily), use_container_width=True, config={"displayModeBar": False})
+                st.plotly_chart(neon_fig(fig_daily), use_container_width=True)
             else:
                 user_monthly = (
                     user_df.groupby("month")["duration_hours"]
@@ -943,7 +943,7 @@ def main():
                     )
                     fig_monthly_sum.update_xaxes(type="category")
                     st.plotly_chart(
-                        neon_fig(fig_monthly_sum, "#ff2e88"), use_container_width=True, config={"displayModeBar": False}
+                        neon_fig(fig_monthly_sum, "#ff2e88"), use_container_width=True
                     )
                 with m_tab2:
                     fig_monthly_avg = px.line(
@@ -958,7 +958,7 @@ def main():
                     )
                     fig_monthly_avg.update_traces(textposition="top center")
                     fig_monthly_avg.update_xaxes(type="category")
-                    st.plotly_chart(neon_fig(fig_monthly_avg), use_container_width=True, config={"displayModeBar": False})
+                    st.plotly_chart(neon_fig(fig_monthly_avg), use_container_width=True)
                 with m_tab3:
                     fig_monthly_cnt = px.bar(
                         user_monthly,
@@ -971,7 +971,7 @@ def main():
                     )
                     fig_monthly_cnt.update_xaxes(type="category")
                     st.plotly_chart(
-                        neon_fig(fig_monthly_cnt, "#ffe600"), use_container_width=True, config={"displayModeBar": False}
+                        neon_fig(fig_monthly_cnt, "#ffe600"), use_container_width=True
                     )
 
     with st.expander("稼働タイムライン"):
