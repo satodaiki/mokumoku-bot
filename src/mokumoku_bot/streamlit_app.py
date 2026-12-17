@@ -40,7 +40,8 @@ def aggregate_time_intervals(
     last_start_dict = {}
     intervals = []
 
-    for d in data:
+    # DBから順序不定で返るため、開始/終了のペアリング前に必ず時刻順に並べる
+    for d in sorted(data, key=lambda x: x.created_at):
         action, key, time = d.cmd, d.user_name, d.created_at
 
         # 時間をUTC -> JSTにノーマライズ
